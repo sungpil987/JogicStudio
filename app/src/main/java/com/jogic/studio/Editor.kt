@@ -6,6 +6,7 @@ import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -48,6 +49,11 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
     val clips = project.video.timelineClips
     val clip = clips.getOrNull(selected)
     val track = project.tracks[selected.coerceIn(0, project.tracks.lastIndex)]
+    val timelineDuration = clips.sumOf { it.durationMs }.coerceAtLeast(1L)
+    val timelinePosition = clips.take(selected.coerceIn(0, clips.size)).sumOf { it.durationMs } +
+        (clip?.let { (playhead - it.startMs).coerceIn(0L, it.durationMs) } ?: 0L)
+    var timelineDragging by remember { mutableStateOf(false) }
+    var scrubTimelineMs by remember { mutableFloatStateOf(0f) }
 
     fun replaceTrack(index: Int, replacement: Track) {
         update(project.copy(tracks = project.tracks.mapIndexed { i, old -> if (i == index) replacement else old }))
@@ -157,20 +163,52 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                 Text("타임라인", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text("${clips.size}개 클립", color = Muted, fontSize = 11.sp)
             }
-            Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()).padding(start = 74.dp, top = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Top) {
-                clips.forEachIndexed { index, item ->
-                    Box(Modifier.width(112.dp).height(58.dp).clip(RoundedCornerShape(5.dp))
-                        .background(if (index == selected) EditorCyan.copy(alpha = .85f) else EditorLine)
-                        .clickable { videoView?.pause(); playing = false; selected = index; playhead = item.startMs }
-                        .padding(2.dp)) {
-                        ClipThumbnailStrip(item, Modifier.fillMaxSize())
-                        if (index == selected) Box(Modifier.fillMaxSize().padding(1.dp).clip(RoundedCornerShape(4.dp)))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${if (clip == null) "00:00" else seconds(playhead.coerceIn(clip.startMs, clip.endMs))}",
+                    color = Muted, fontSize = 10.sp)
+                Slider(
+                    value = if (timelineDragging) scrubTimelineMs.coerceIn(0f, timelineDuration.toFloat())
+                        else timelinePosition.coerceIn(0L, timelineDuration).toFloat(),
+                    onValueChange = { scrubTimelineMs = it; timelineDragging = true },
+                    onValueChangeFinished = {
+                        if (clips.isNotEmpty()) {
+                            videoView?.pause(); playing = false
+                            var remaining = scrubTimelineMs.toLong().coerceIn(0L, timelineDuration)
+                            val index = clips.indexOfFirst { item ->
+                                if (remaining <= item.durationMs) true else { remaining -= item.durationMs; false }
+                            }.takeIf { it >= 0 } ?: clips.lastIndex
+                            selected = index
+                            playhead = clips[index].startMs + remaining
+                            videoView?.seekTo(playhead.toInt())
+                        }
+                        timelineDragging = false
+                    },
+                    modifier = Modifier.weight(1f).height(28.dp),
+                    valueRange = 0f..timelineDuration.toFloat(),
+                    enabled = clips.isNotEmpty(),
+                    colors = SliderDefaults.colors(thumbColor = EditorCyan, activeTrackColor = EditorCyan)
+                )
+                Text(if (clips.isEmpty()) "${project.video.length}s" else seconds(timelineDuration),
+                    color = Muted, fontSize = 10.sp)
+            }
+            Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 58.dp, max = 64.dp), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 74.dp, end = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    clips.forEachIndexed { index, item ->
+                        Box(Modifier.width(112.dp).height(58.dp).clip(RoundedCornerShape(5.dp))
+                            .background(EditorLine)
+                            .border(if (index == selected) 2.dp else 1.dp,
+                                if (index == selected) EditorCyan else EditorLine, RoundedCornerShape(5.dp))
+                            .clickable { videoView?.pause(); playing = false; selected = index; playhead = item.startMs }
+                            .padding(2.dp)) {
+                            ClipThumbnailStrip(item, Modifier.fillMaxSize())
+                        }
+                    }
+                    TextButton(onClick = { showVideo = true }, modifier = Modifier.width(44.dp).height(58.dp)) {
+                        Text("＋", fontSize = 23.sp, color = Color.White)
                     }
                 }
-                TextButton(onClick = { showVideo = true }, modifier = Modifier.width(44.dp).height(58.dp)) {
-                    Text("＋", fontSize = 23.sp, color = Color.White)
-                }
+                Box(Modifier.width(2.dp).height(64.dp).background(Color.White.copy(alpha = .9f)))
             }
             TimelineLane("♫", if (project.video.audioName.isBlank()) "오디오 추가" else project.video.audioName,
                 project.video.audioName.isNotBlank(), Modifier.fillMaxWidth().clickable { showVideo = true })
