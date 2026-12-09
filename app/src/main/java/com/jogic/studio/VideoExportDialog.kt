@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToLong
 
 @Composable
 internal fun VideoExportDialog(
@@ -226,6 +227,25 @@ internal fun VideoExportDialog(
 
     val clips = settings.timelineClips
     val footage = clips.getOrNull(selectedClipIndex)
+    val timelineDuration = clips.sumOf { it.durationMs }.coerceAtLeast(1L)
+    val timelinePosition = clips.take(selectedClipIndex.coerceIn(0, clips.size)).sumOf { it.durationMs } +
+        (footage?.let { (sourcePosition - it.startMs).coerceIn(0L, it.durationMs) } ?: 0L)
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubPosition by remember { mutableFloatStateOf(0f) }
+
+    fun seekTimeline(targetMs: Long) {
+        if (clips.isEmpty()) return
+        var remaining = targetMs.coerceIn(0L, timelineDuration)
+        val index = clips.indexOfFirst { clip ->
+            if (remaining <= clip.durationMs) true else { remaining -= clip.durationMs; false }
+        }.takeIf { it >= 0 } ?: clips.lastIndex
+        val selected = clips[index]
+        selectedClipIndex = index
+        sourcePosition = (selected.startMs + remaining).coerceIn(selected.startMs, selected.endMs)
+        sourcePlayer?.pause()
+        sourcePlaying = false
+        if (sourceReady) sourcePlayer?.seekTo(sourcePosition.toInt())
+    }
     var clipHistory by remember { mutableStateOf<List<List<Footage>>>(emptyList()) }
     var clipFuture by remember { mutableStateOf<List<List<Footage>>>(emptyList()) }
 
@@ -330,7 +350,7 @@ internal fun VideoExportDialog(
                                     setVideoURI(Uri.parse(footage.uri))
                                     setOnPreparedListener { player ->
                                         sourceReady = true
-                                        player.seekTo(footage.startMs.toInt())
+                                        player.seekTo(sourcePosition.coerceIn(footage.startMs, footage.endMs).toInt())
                                     }
                                     setOnCompletionListener { sourcePosition = footage.endMs; sourcePlaying = false }
                                     setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
@@ -362,6 +382,23 @@ internal fun VideoExportDialog(
                             Text("${seconds(sourcePosition)}초", color = Muted)
                         }
                         Text("편집 타임라인", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("재생 위치  ${seconds(if (scrubbing) scrubPosition.toLong() else timelinePosition)}초  /  ${seconds(timelineDuration)}초",
+                            color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = if (scrubbing) scrubPosition.coerceIn(0f, timelineDuration.toFloat())
+                                else timelinePosition.coerceIn(0L, timelineDuration).toFloat(),
+                            onValueChange = { scrubPosition = it; scrubbing = true },
+                            onValueChangeFinished = {
+                                seekTimeline(scrubPosition.roundToLong())
+                                scrubbing = false
+                            },
+                            valueRange = 0f..timelineDuration.toFloat(),
+                            enabled = clips.isNotEmpty() && sourceReady
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("00:00", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text("${seconds(timelineDuration)}초", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
                         Text("영상", color = Muted, style = MaterialTheme.typography.labelSmall)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

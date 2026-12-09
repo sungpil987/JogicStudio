@@ -131,6 +131,21 @@ internal fun FootageEditor(
                 )
                 if (duration > 0) {
                     Text("${seconds(position)}초 / ${seconds(duration)}초", color = Muted)
+                    Text("구간 핸들을 움직여 시작과 끝을 맞춰", color = Muted,
+                        style = MaterialTheme.typography.labelMedium)
+                    RangeSlider(
+                        value = (startMs ?: 0L).coerceIn(0L, duration).toFloat()..
+                            (endMs ?: duration).coerceIn(startMs ?: 0L, duration).toFloat(),
+                        onValueChange = { range ->
+                            if (range.endInclusive - range.start >= 500f) {
+                                if (playing || pendingPlayback) seekTo(position)
+                                start = seconds(range.start.roundToLong())
+                                end = seconds(range.endInclusive.roundToLong())
+                            }
+                        },
+                        valueRange = 0f..duration.toFloat(),
+                        enabled = ready
+                    )
                     Slider(
                         value = position.coerceIn(0, duration).toFloat(),
                         onValueChange = {
