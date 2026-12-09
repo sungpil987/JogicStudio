@@ -523,7 +523,7 @@ internal fun VideoExportDialog(
 private fun ClipThumbnailStrip(footage: Footage, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val frames by produceState<List<Bitmap>>(emptyList(), footage.uri, footage.startMs, footage.endMs) {
-        value = withContext(Dispatchers.IO) {
+        val loadedFrames = withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, Uri.parse(footage.uri))
@@ -543,6 +543,7 @@ private fun ClipThumbnailStrip(footage: Footage, modifier: Modifier = Modifier) 
                 runCatching { retriever.release() }
             }
         }
+        value = loadedFrames
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         if (frames.isEmpty()) {
