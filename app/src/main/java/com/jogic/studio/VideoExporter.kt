@@ -179,6 +179,7 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
     }
 }
 
+@OptIn(UnstableApi::class)
 private fun gainProcessors(
     volume: Float,
     durationMs: Long,
