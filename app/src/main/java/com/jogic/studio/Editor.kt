@@ -85,8 +85,8 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
                             null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "영상 클립"
                         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        Footage(uri.toString(), name, 0L, info.durationMs.coerceAtMost(180_000L),
-                            project.video.timelineClips.lastOrNull()?.placement ?: Placement.BEFORE)
+                        // Imported footage is the project itself by default; template cards stay optional.
+                        Footage(uri.toString(), name, 0L, info.durationMs.coerceAtMost(180_000L), Placement.ONLY)
                     }
                     val updatedClips = project.video.timelineClips + incoming
                     update(project.copy(video = project.video.copy(footage = null, clips = updatedClips)))

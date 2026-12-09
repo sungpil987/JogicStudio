@@ -165,8 +165,8 @@ internal fun VideoExportDialog(
                         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
                             null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "선택한 영상"
                         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        val incoming = Footage(uri.toString(), name, 0, info.durationMs.coerceAtMost(15_000),
-                            settings.timelineClips.lastOrNull()?.placement ?: Placement.BEFORE)
+                        val incoming = Footage(uri.toString(), name, 0, info.durationMs.coerceAtMost(180_000),
+                            Placement.ONLY)
                         incoming
                     }
                     editingClipIndex = settings.timelineClips.size
