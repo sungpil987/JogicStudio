@@ -1,9 +1,13 @@
 package com.jogic.studio
 
 import android.content.Intent
+import android.net.Uri
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,108 +25,228 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+
+private val EditorBg = Color(0xFF101010)
+private val EditorPanel = Color(0xFF1D1D1D)
+private val EditorLine = Color(0xFF343434)
+private val EditorCyan = Color(0xFF25D5E8)
 
 @Composable
-internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modifier = Modifier) {
+internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modifier = Modifier, close: () -> Unit = {}) {
     val context = LocalContext.current
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    var pendingCover by rememberSaveable { mutableIntStateOf(-1) }
-    var message by rememberSaveable { mutableStateOf("") }
     var showVideo by rememberSaveable { mutableStateOf(false) }
-    var previewClosing by rememberSaveable { mutableStateOf(false) }
-    val track = project.tracks[selected]
+    var editText by rememberSaveable { mutableStateOf(false) }
+    var message by rememberSaveable { mutableStateOf("") }
+    var playing by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    var videoView by remember { mutableStateOf<VideoView?>(null) }
+    var playhead by remember { mutableLongStateOf(0L) }
+    val clips = project.video.timelineClips
+    val clip = clips.getOrNull(selected)
+    val track = project.tracks[selected.coerceIn(0, project.tracks.lastIndex)]
 
     fun replaceTrack(index: Int, replacement: Track) {
         update(project.copy(tracks = project.tracks.mapIndexed { i, old -> if (i == index) replacement else old }))
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val index = pendingCover
-        pendingCover = -1
-        if (uri != null && index in project.tracks.indices) {
+        if (uri != null) {
             try {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                replaceTrack(index, project.tracks[index].copy(cover = uri.toString()))
-                message = ""
-            } catch (_: SecurityException) {
-                message = "이 이미지에 계속 접근할 수 없어. 다른 파일을 골라줘."
-            }
+                replaceTrack(selected.coerceIn(0, project.tracks.lastIndex), track.copy(cover = uri.toString()))
+            } catch (_: SecurityException) { message = "이미지 파일을 다시 골라줘." }
         }
     }
 
-    Column(
-        modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("9:16 미리보기", fontWeight = FontWeight.Bold)
-        Preview(project, selected, previewClosing, Modifier.align(Alignment.CenterHorizontally))
-        if (project.closing.isNotBlank()) {
-            TextButton(onClick = { previewClosing = !previewClosing }) {
-                Text(if (previewClosing) "본문 미리보기" else "마지막 화면 미리보기")
+    LaunchedEffect(playing, clip?.uri) {
+        while (playing) {
+            val current = videoView?.currentPosition?.toLong() ?: break
+            playhead = current
+            if (clip != null && current >= clip.endMs) {
+                val next = (selected + 1).takeIf { it < clips.size }
+                videoView?.pause()
+                if (next != null) {
+                    selected = next
+                    playhead = clips[next].startMs
+                } else {
+                    playhead = clip.endMs
+                    playing = false
+                }
+                break
             }
+            delay(70)
         }
-        Button(onClick = { showVideo = true }, modifier = Modifier.fillMaxWidth()) { Text("영상 만들기 · MP4") }
-        Text("변경사항은 이 기기에 자동 저장돼.", color = Muted, fontSize = 12.sp)
-        StudioField("영상 제목", project.title, { update(project.copy(title = it)) })
-        StudioField("에피소드 번호", project.episode, { update(project.copy(episode = it)) })
+    }
 
-        if (project.tracks.size > 1) {
-            Row(
-                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(onClick = { selected-- }, enabled = selected > 0) { Text("이전") }
-                Text(if (project.series == Series.VS) "편집 · ${if (selected == 0) "A" else "B"}"
-                    else "${selected + 1} / ${project.tracks.size}")
-                OutlinedButton(onClick = { selected++ }, enabled = selected < project.tracks.lastIndex) { Text("다음") }
+    Column(modifier.fillMaxSize().background(EditorBg)) {
+        // Compact CapCut-inspired header: leave the picture and timeline most of the screen.
+        Row(
+            Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TextButton(onClick = close) { Text("✕", color = Color.White, fontSize = 22.sp) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(project.title.ifBlank { "제목 없는 프로젝트" }, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("${project.series.name} · 9:16", color = Muted, fontSize = 11.sp)
+            }
+            TextButton(onClick = { showVideo = true }) {
+                Text("내보내기", color = EditorCyan, fontWeight = FontWeight.Bold)
             }
         }
 
-        StudioField("곡 또는 앨범 이름", track.title, { replaceTrack(selected, track.copy(title = it)) })
-        StudioField("아티스트", track.artist, { replaceTrack(selected, track.copy(artist = it)) })
-        OutlinedButton(onClick = {
-            pendingCover = selected
-            picker.launch(arrayOf("image/*"))
-        }) { Text(if (track.cover.isBlank()) "앨범 커버 추가" else "앨범 커버 변경") }
-        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
-        if (track.cover.isNotBlank()) {
-            TextButton(onClick = { replaceTrack(selected, track.copy(cover = "")) }) { Text("커버 제거") }
-        }
-        when (project.series) {
-            Series.PICKS -> StudioField("추천 포인트", track.detail, { replaceTrack(selected, track.copy(detail = it)) })
-            Series.DECODED -> {
-                StudioField("영어 원문", project.english, { update(project.copy(english = it)) }, singleLine = false)
-                StudioField("한국어 해석", project.korean, { update(project.copy(korean = it)) }, singleLine = false)
-                StudioField("해설", project.commentary, { update(project.copy(commentary = it)) }, singleLine = false)
+        // Preview takes the available space, with video footage in front and the JOGIC card as fallback.
+        Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 34.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center) {
+            if (clip != null) {
+                key(clip.uri, selected) {
+                    AndroidView(
+                        factory = { viewContext -> VideoView(viewContext).apply {
+                            videoView = this
+                            setVideoURI(Uri.parse(clip.uri))
+                            setOnPreparedListener { player ->
+                                ready = true
+                                player.setOnSeekCompleteListener {
+                                    if (playing && !isPlaying) start()
+                                }
+                                seekTo(playhead.coerceIn(clip.startMs, clip.endMs).toInt())
+                            }
+                            setOnCompletionListener { playing = false; playhead = clip.endMs }
+                            setOnErrorListener { _, _, _ -> message = "이 영상은 미리보기할 수 없어."; true }
+                        } },
+                        modifier = Modifier.fillMaxHeight().aspectRatio(9f / 16f).clip(RoundedCornerShape(4.dp)),
+                        onRelease = { it.stopPlayback(); videoView = null; ready = false }
+                    )
+                }
+            } else {
+                VideoCardPreview(project, selected, Modifier.fillMaxHeight().aspectRatio(9f / 16f))
             }
-            Series.ARCHIVE -> {
-                StudioField("발매 연도 · 앨범 정보", track.detail, { replaceTrack(selected, track.copy(detail = it)) })
-                StudioField("앨범 이야기", project.commentary, { update(project.copy(commentary = it)) }, singleLine = false)
-            }
-            Series.VS -> StudioField("비교 포인트", track.detail, { replaceTrack(selected, track.copy(detail = it)) })
         }
-        if (project.series == Series.PICKS || project.series == Series.ARCHIVE) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    update(project.copy(tracks = project.tracks + Track()))
-                    selected = project.tracks.size
-                }) { Text("곡 추가") }
-                if (project.tracks.size > 1) {
-                    TextButton(onClick = {
-                        val remaining = project.tracks.filterIndexed { index, _ -> index != selected }
-                        selected = selected.coerceAtMost(remaining.lastIndex)
-                        update(project.copy(tracks = remaining))
-                    }) { Text("이 곡 삭제") }
+
+        Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${if (clip == null) "00:00" else seconds(playhead.coerceIn(clip.startMs, clip.endMs))}  /  ${
+                if (clips.isEmpty()) "${project.video.length}s" else seconds(clips.sumOf { it.durationMs })
+            }", color = Muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showVideo = true }) { Text("비율 9:16", color = Muted, fontSize = 12.sp) }
+                TextButton(onClick = {
+                    val view = videoView
+                    if (view != null && ready) {
+                        if (playing) { view.pause(); playing = false }
+                        else {
+                            if (playhead >= (clip?.endMs ?: 0L)) { playhead = clip?.startMs ?: 0L; view.seekTo(playhead.toInt()) }
+                            view.start(); playing = true
+                        }
+                    } else if (clips.isEmpty()) message = "아래 클립에서 영상을 추가해줘."
+                }) { Text(if (playing) "Ⅱ" else "▶", color = Color.White, fontSize = 22.sp) }
+                TextButton(onClick = { showVideo = true }) { Text("↶", color = Muted, fontSize = 21.sp) }
+            }
+        }
+
+        // Timeline region: thumb strip + simple audio/text lanes, intentionally no waveform.
+        Column(Modifier.fillMaxWidth().background(Color(0xFF171717)).heightIn(min = 180.dp, max = 242.dp)
+            .padding(top = 8.dp, bottom = 6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("타임라인", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("${clips.size}개 클립", color = Muted, fontSize = 11.sp)
+            }
+            Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()).padding(start = 74.dp, top = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Top) {
+                clips.forEachIndexed { index, item ->
+                    Box(Modifier.width(112.dp).height(58.dp).clip(RoundedCornerShape(5.dp))
+                        .background(if (index == selected) EditorCyan.copy(alpha = .85f) else EditorLine)
+                        .clickable { videoView?.pause(); playing = false; selected = index; playhead = item.startMs }
+                        .padding(2.dp)) {
+                        ClipThumbnailStrip(item, Modifier.fillMaxSize())
+                        if (index == selected) Box(Modifier.fillMaxSize().padding(1.dp).clip(RoundedCornerShape(4.dp)))
+                    }
+                }
+                TextButton(onClick = { showVideo = true }, modifier = Modifier.width(44.dp).height(58.dp)) {
+                    Text("＋", fontSize = 23.sp, color = Color.White)
                 }
             }
+            TimelineLane("♫", if (project.video.audioName.isBlank()) "오디오 추가" else project.video.audioName,
+                project.video.audioName.isNotBlank(), Modifier.fillMaxWidth().clickable { showVideo = true })
+            TimelineLane("T", if (project.title.isBlank()) "텍스트 추가" else project.title,
+                project.title.isNotBlank(), Modifier.fillMaxWidth().clickable { editText = true })
         }
-        StudioField("마지막 화면 문구", project.closing, {
-            update(project.copy(closing = it))
-            if (it.isBlank()) previewClosing = false
-        }, singleLine = false)
+
+        if (message.isNotBlank()) Text(message, color = Color(0xFFFF9088), fontSize = 11.sp,
+            modifier = Modifier.fillMaxWidth().background(EditorPanel).padding(horizontal = 12.dp, vertical = 4.dp))
+
+        Row(Modifier.fillMaxWidth().height(74.dp).background(Color(0xFF131313))
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            EditorTool("✂", "편집") { showVideo = true }
+            EditorTool("♫", "오디오") { showVideo = true }
+            EditorTool("T", "텍스트") { editText = true }
+            EditorTool("▧", "오버레이") { picker.launch(arrayOf("image/*")) }
+            EditorTool("CC", "캡션") { editText = true }
+            EditorTool("✧", "효과") {
+                update(project.copy(video = project.video.copy(fades = !project.video.fades)))
+                message = if (project.video.fades) "화면 전환 효과를 껐어." else "화면 전환 페이드를 켰어."
+            }
+            EditorTool("⋯", "더보기") { showVideo = true }
+        }
     }
+
     if (showVideo) VideoExportDialog(project, { update(project.copy(video = it)) }) { showVideo = false }
+    if (editText) {
+        AlertDialog(
+            onDismissRequest = { editText = false },
+            title = { Text("텍스트와 콘텐츠") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudioField("영상 제목", project.title, { update(project.copy(title = it)) })
+                    StudioField("에피소드", project.episode, { update(project.copy(episode = it)) })
+                    StudioField("곡 또는 앨범", track.title, { replaceTrack(selected.coerceIn(0, project.tracks.lastIndex), track.copy(title = it)) })
+                    StudioField("아티스트", track.artist, { replaceTrack(selected.coerceIn(0, project.tracks.lastIndex), track.copy(artist = it)) })
+                    when (project.series) {
+                        Series.DECODED -> {
+                            StudioField("영어 가사", project.english, { update(project.copy(english = it)) }, singleLine = false)
+                            StudioField("한국어 해석", project.korean, { update(project.copy(korean = it)) }, singleLine = false)
+                        }
+                        else -> StudioField("설명", track.detail, { replaceTrack(selected.coerceIn(0, project.tracks.lastIndex), track.copy(detail = it)) }, singleLine = false)
+                    }
+                    OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text("앨범 이미지 / 오버레이 선택") }
+                    if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = { TextButton(onClick = { editText = false }) { Text("완료") } }
+        )
+    }
+}
+
+@Composable
+private fun TimelineLane(icon: String, label: String, active: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.height(34.dp).padding(start = 10.dp, end = 10.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(icon, Modifier.width(52.dp), color = if (active) EditorCyan else Muted, fontSize = 15.sp)
+        Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp))
+            .background(if (active) Color(0xFF16454A) else EditorPanel).padding(horizontal = 9.dp),
+            contentAlignment = Alignment.CenterStart) {
+            Text(label, color = if (active) EditorCyan else Muted, fontSize = 11.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun EditorTool(icon: String, label: String, action: () -> Unit) {
+    Column(Modifier.width(70.dp).fillMaxHeight().clickable(onClick = action).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(icon, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = Muted, fontSize = 10.sp, maxLines = 1)
+    }
 }
 
 @Composable
@@ -139,80 +263,30 @@ internal fun Cover(uri: String, accent: Color, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(accent.copy(alpha = .12f)),
         contentAlignment = Alignment.Center) {
         Text("JOGIC", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
-        if (uri.isNotBlank()) {
-            AsyncImage(model = uri, contentDescription = "앨범 커버", modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop)
-        }
+        if (uri.isNotBlank()) AsyncImage(model = uri, contentDescription = "앨범 커버",
+            modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
     }
 }
 
 @Composable
-private fun Preview(project: Project, selected: Int, closing: Boolean, modifier: Modifier) {
-    val series = project.series
-    val accent = series.accent
-    val track = project.tracks[selected]
-    Column(
-        modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(9f / 16f)
-            .clip(RoundedCornerShape(18.dp)).background(Color(0xFF171717)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text("JOGIC ${series.name}", color = accent, fontWeight = FontWeight.Black, fontSize = 14.sp)
-        if (closing && project.closing.isNotBlank()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                PreviewText(project.closing, Color.White, 28, 6)
-            }
-        } else {
-            PreviewText(project.title.ifBlank { "영상 제목" }, Color.White, 23, 2)
-            when (series) {
-                Series.VS -> {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            project.tracks.take(2).forEachIndexed { index, candidate ->
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val sideColor = if (index == 0) accent else Series.ARCHIVE.accent
-                                    PreviewText(if (index == 0) "A" else "B", sideColor, 20)
-                                    Cover(candidate.cover, sideColor, Modifier.fillMaxWidth().aspectRatio(1f))
-                                    PreviewText(candidate.title.ifBlank { "곡 제목" }, Color.White, 15, 2)
-                                    PreviewText(candidate.artist, Muted, 12)
-                                    PreviewText(candidate.detail, sideColor, 12, 2)
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    Cover(track.cover, accent, Modifier.fillMaxWidth().weight(1f))
-                    if (series == Series.PICKS && project.tracks.size > 1) {
-                        PreviewText("NO. ${(selected + 1).toString().padStart(2, '0')}", accent, 12)
-                    }
-                    PreviewText(track.title.ifBlank { "곡 또는 앨범 이름" }, accent, 21, 2)
-                    PreviewText(track.artist, Color.White, 14)
-                    when (series) {
-                        Series.PICKS -> PreviewText(track.detail, Muted, 13, 3)
-                        Series.DECODED -> {
-                            PreviewText(project.english, Muted, 13, 2)
-                            PreviewText(project.korean, Color.White, 21, 3)
-                            PreviewText(project.commentary, accent, 13, 2)
-                        }
-                        Series.ARCHIVE -> {
-                            PreviewText(track.detail, accent, 12)
-                            PreviewText(project.commentary, Color.White, 15, 3)
-                        }
-                        Series.VS -> Unit
-                    }
-                }
-            }
-        }
+private fun VideoCardPreview(project: Project, selected: Int, modifier: Modifier) {
+    val safe = selected.coerceIn(0, project.tracks.lastIndex)
+    val track = project.tracks[safe]
+    Column(modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("JOGIC ${project.series.name}", color = project.series.accent, fontSize = 12.sp, fontWeight = FontWeight.Black)
+        Text(project.title.ifBlank { "영상 제목" }, color = Color.White, fontSize = 19.sp,
+            fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Cover(track.cover, project.series.accent, Modifier.fillMaxWidth().weight(1f))
+        Text(track.title.ifBlank { "곡 또는 앨범 이름" }, color = project.series.accent,
+            fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(track.artist.ifBlank { "아티스트" }, color = Color.White, fontSize = 13.sp)
+        if (project.series == Series.DECODED && project.korean.isNotBlank())
+            Text(project.korean, color = Color.White, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            PreviewText(project.episode.takeIf { it.isNotBlank() }?.let { "EP.$it" }.orEmpty(), Muted, 12)
-            PreviewText("@jogic_", Muted, 12)
+            Text(project.episode.takeIf { it.isNotBlank() }?.let { "EP.$it" } ?: "", color = Muted, fontSize = 11.sp)
+            Text("@jogic_", color = Muted, fontSize = 11.sp)
         }
     }
-}
-
-@Composable
-private fun PreviewText(value: String, color: Color, size: Int, maxLines: Int = 1) {
-    if (value.isNotBlank()) Text(value, color = color, fontSize = size.sp, lineHeight = (size + 3).sp,
-        fontWeight = if (size >= 20) FontWeight.Black else FontWeight.Medium,
-        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }

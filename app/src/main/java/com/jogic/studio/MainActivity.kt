@@ -73,23 +73,10 @@ private fun Studio(store: ProjectStore) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            if (active != null) {
-                TopAppBar(
-                    title = { Text("JOGIC ${active.series.name}", color = active.series.accent) },
-                    navigationIcon = {
-                        IconButton(onClick = { activeId = null }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "뒤로")
-                        }
-                    },
-                )
-            }
-        }
-    ) { padding ->
+    Scaffold { padding ->
         if (active != null) {
             key(active.id) {
-                Editor(active, ::update, Modifier.padding(padding))
+                Editor(active, ::update, Modifier.padding(padding), close = { activeId = null })
             }
         } else {
             Column(
