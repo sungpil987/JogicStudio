@@ -59,6 +59,11 @@ internal fun VideoExportDialog(
     var sourceReady by remember { mutableStateOf(false) }
     var sourcePlayer by remember { mutableStateOf<VideoView?>(null) }
     var sourcePlaying by remember { mutableStateOf(false) }
+    val waveformStartMs = ((settings.start.toDoubleOrNull() ?: 0.0) * 1000).toLong()
+        .coerceIn(0L, duration ?: Long.MAX_VALUE)
+    val requestedWaveformMs = ((settings.length.toDoubleOrNull() ?: 20.0) * 1000).toLong().coerceAtLeast(1L)
+    val waveformDurationMs = duration?.let { (it - waveformStartMs).coerceAtLeast(1L).coerceAtMost(requestedWaveformMs) }
+        ?: requestedWaveformMs
     val busy = renderJob != null || copying || checkingAudio || checkingVideo
 
     fun stopPreview() {
@@ -476,6 +481,12 @@ internal fun VideoExportDialog(
                     }
                     if (settings.audioUri.isNotBlank()) {
                         Text(settings.audioName)
+                        AudioWaveformTrack(
+                            uri = settings.audioUri,
+                            startMs = waveformStartMs,
+                            durationMs = waveformDurationMs,
+                            color = Series.DECODED.accent
+                        )
                         duration?.let { Text(String.format(Locale.KOREA, "음원 길이 %.2f초", it / 1000.0), color = Muted) }
                         StudioField("음원 시작(초)", settings.start, { change(settings.copy(start = it)) })
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
