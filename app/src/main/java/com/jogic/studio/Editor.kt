@@ -2,6 +2,7 @@ package com.jogic.studio
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val EditorBg = Color(0xFF101010)
 private val EditorPanel = Color(0xFF1D1D1D)
@@ -42,6 +46,9 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
     var showVideo by rememberSaveable { mutableStateOf(false) }
     var editText by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
+    var importingVideo by remember { mutableStateOf(false) }
+    var editingClip by remember { mutableStateOf<Footage?>(null) }
+    val scope = rememberCoroutineScope()
     var playing by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var videoView by remember { mutableStateOf<VideoView?>(null) }
@@ -65,6 +72,33 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 replaceTrack(selected.coerceIn(0, project.tracks.lastIndex), track.copy(cover = uri.toString()))
             } catch (_: SecurityException) { message = "이미지 파일을 다시 골라줘." }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importingVideo = true
+            scope.launch {
+                try {
+                    val incoming = withContext(Dispatchers.IO) {
+                        val info = footageInfo(context, uri)
+                        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "영상 클립"
+                        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        Footage(uri.toString(), name, 0L, info.durationMs.coerceAtMost(180_000L),
+                            project.video.timelineClips.lastOrNull()?.placement ?: Placement.BEFORE)
+                    }
+                    val updatedClips = project.video.timelineClips + incoming
+                    update(project.copy(video = project.video.copy(footage = null, clips = updatedClips)))
+                    selected = updatedClips.lastIndex
+                    playhead = incoming.startMs
+                    message = "영상이 타임라인에 추가됐어."
+                } catch (_: Exception) {
+                    message = "영상을 불러오지 못했어. 갤러리에서 다른 파일을 선택해줘."
+                } finally {
+                    importingVideo = false
+                }
+            }
         }
     }
 
@@ -131,6 +165,15 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                 }
             } else {
                 VideoCardPreview(project, selected, Modifier.fillMaxHeight().aspectRatio(9f / 16f))
+                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("영상부터 넣고 편집을 시작해", color = Color.White, fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp)
+                    Button(onClick = { videoPicker.launch(arrayOf("video/*")) },
+                        colors = ButtonDefaults.buttonColors(containerColor = EditorCyan, contentColor = Color.Black)) {
+                        Text(if (importingVideo) "불러오는 중…" else "＋ 영상 선택", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
@@ -161,7 +204,12 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("타임라인", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("${clips.size}개 클립", color = Muted, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${clips.size}개 클립", color = Muted, fontSize = 11.sp)
+                    TextButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
+                        Text("＋ 영상", color = EditorCyan, fontSize = 11.sp)
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${if (clip == null) "00:00" else seconds(playhead.coerceIn(clip.startMs, clip.endMs))}",
@@ -204,11 +252,30 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                             ClipThumbnailStrip(item, Modifier.fillMaxSize())
                         }
                     }
-                    TextButton(onClick = { showVideo = true }, modifier = Modifier.width(44.dp).height(58.dp)) {
+                    TextButton(onClick = { videoPicker.launch(arrayOf("video/*")) }, modifier = Modifier.width(44.dp).height(58.dp)) {
                         Text("＋", fontSize = 23.sp, color = Color.White)
                     }
                 }
                 Box(Modifier.width(2.dp).height(64.dp).background(Color.White.copy(alpha = .9f)))
+            }
+            if (clip != null) {
+                Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(clip.name, Modifier.weight(1f), color = Muted, fontSize = 10.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { editingClip = clip }) {
+                        Text("자르기 / 분할", color = EditorCyan, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = {
+                        val revised = clips.filterIndexed { index, _ -> index != selected }
+                        update(project.copy(video = project.video.copy(footage = null, clips = revised)))
+                        selected = (selected - 1).coerceAtLeast(0)
+                        playhead = revised.getOrNull(selected)?.startMs ?: 0L
+                        playing = false
+                        videoView?.pause()
+                    }) { Text("삭제", color = Color(0xFFFF807A), fontSize = 10.sp) }
+                }
             }
             TimelineLane("♫", if (project.video.audioName.isBlank()) "오디오 추가" else project.video.audioName,
                 project.video.audioName.isNotBlank(), Modifier.fillMaxWidth().clickable { showVideo = true })
@@ -222,7 +289,9 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
         Row(Modifier.fillMaxWidth().height(74.dp).background(Color(0xFF131313))
             .horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            EditorTool("✂", "편집") { showVideo = true }
+            EditorTool("✂", "편집") {
+                if (clip != null) editingClip = clip else videoPicker.launch(arrayOf("video/*"))
+            }
             EditorTool("♫", "오디오") { showVideo = true }
             EditorTool("T", "텍스트") { editText = true }
             EditorTool("▧", "오버레이") { picker.launch(arrayOf("image/*")) }
@@ -231,11 +300,33 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                 update(project.copy(video = project.video.copy(fades = !project.video.fades)))
                 message = if (project.video.fades) "화면 전환 효과를 껐어." else "화면 전환 페이드를 켰어."
             }
-            EditorTool("⋯", "더보기") { showVideo = true }
+            EditorTool("＋", "영상 추가") { videoPicker.launch(arrayOf("video/*")) }
         }
     }
 
     if (showVideo) VideoExportDialog(project, { update(project.copy(video = it)) }) { showVideo = false }
+    editingClip?.let { selectedClip ->
+        FootageEditor(
+            source = selectedClip,
+            onApply = { revised ->
+                val latest = project.video.timelineClips.toMutableList()
+                if (selected in latest.indices) latest[selected] = revised
+                update(project.copy(video = project.video.copy(footage = null, clips = latest)))
+                playhead = revised.startMs
+                editingClip = null
+            },
+            onSplit = { left, right ->
+                val latest = project.video.timelineClips.toMutableList()
+                if (selected in latest.indices) {
+                    latest[selected] = left
+                    latest.add(selected + 1, right)
+                }
+                update(project.copy(video = project.video.copy(footage = null, clips = latest)))
+                editingClip = null
+            },
+            close = { editingClip = null }
+        )
+    }
     if (editText) {
         AlertDialog(
             onDismissRequest = { editText = false },
