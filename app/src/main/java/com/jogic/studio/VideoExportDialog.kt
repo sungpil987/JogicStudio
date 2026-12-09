@@ -9,6 +9,7 @@ import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -46,6 +47,9 @@ internal fun VideoExportDialog(
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var stopJob by remember { mutableStateOf<Job?>(null) }
     var duration by remember(settings.audioUri) { mutableStateOf<Long?>(null) }
+    var sourcePosition by remember { mutableLongStateOf(0L) }
+    var sourceReady by remember { mutableStateOf(false) }
+    var sourcePlayer by remember { mutableStateOf<VideoView?>(null) }
     val busy = renderJob != null || copying || checkingAudio || checkingVideo
 
     fun stopPreview() {
@@ -61,6 +65,7 @@ internal fun VideoExportDialog(
     }
 
     fun change(settings: VideoSettings) {
+        sourcePlayer?.pause()
         stopPreview()
         removeOutput()
         message = ""
@@ -217,6 +222,63 @@ internal fun VideoExportDialog(
                         Text(footage.name)
                         Text("${seconds(footage.startMs)}초 ~ ${seconds(footage.endMs)}초 · ${seconds(footage.durationMs)}초",
                             color = Muted)
+                        Text("잘라낸 영상 미리보기", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        AndroidView(
+                            factory = { viewContext -> VideoView(viewContext).apply {
+                                sourcePlayer = this
+                                setVideoURI(Uri.parse(footage.uri))
+                                setOnPreparedListener { player ->
+                                    sourceReady = true
+                                    player.seekTo(footage.startMs.toInt())
+                                }
+                                setOnCompletionListener { sourcePosition = footage.endMs }
+                                setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
+                            } },
+                            modifier = Modifier.fillMaxWidth().height(200.dp),
+                            onRelease = { it.stopPlayback(); sourcePlayer = null; sourceReady = false }
+                        )
+                        Slider(
+                            value = sourcePosition.coerceIn(footage.startMs, footage.endMs).toFloat(),
+                            onValueChange = { sourcePlayer?.pause(); sourcePosition = it.toLong() },
+                            onValueChangeFinished = { sourcePlayer?.seekTo(sourcePosition.toInt()) },
+                            valueRange = footage.startMs.toFloat()..footage.endMs.toFloat(),
+                            enabled = sourceReady
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                sourcePlayer?.let { view ->
+                                    if (view.isPlaying) view.pause() else {
+                                        if (sourcePosition >= footage.endMs) {
+                                            sourcePosition = footage.startMs
+                                            view.seekTo(footage.startMs.toInt())
+                                        }
+                                        view.start()
+                                    }
+                                }
+                            }, enabled = sourceReady) { Text("재생 / 일시정지") }
+                            Text("${seconds(sourcePosition)}초", color = Muted)
+                        }
+                        Text("편집 타임라인", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val footageChip: @Composable () -> Unit = {
+                                Surface(color = Series.ARCHIVE.accent.copy(alpha = .2f),
+                                    shape = MaterialTheme.shapes.small) {
+                                    Text("영상 ${seconds(footage.durationMs)}초", modifier = Modifier.padding(10.dp),
+                                        color = Series.ARCHIVE.accent)
+                                }
+                            }
+                            val cardChip: @Composable () -> Unit = {
+                                Surface(color = Lime.copy(alpha = .18f), shape = MaterialTheme.shapes.small) {
+                                    Text("${project.series.name} 카드", modifier = Modifier.padding(10.dp), color = Lime)
+                                }
+                            }
+                            when (footage.placement) {
+                                Placement.BEFORE -> { footageChip(); cardChip() }
+                                Placement.AFTER -> { cardChip(); footageChip() }
+                                Placement.ONLY -> footageChip()
+                            }
+                        }
                         Row {
                             TextButton(onClick = { stopPreview(); trimming = footage }) { Text("영상 자르기") }
                             TextButton(onClick = { change(settings.copy(footage = null)) }) { Text("영상 제거") }
