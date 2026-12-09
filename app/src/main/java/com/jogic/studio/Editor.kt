@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.snapshotFlow
 
 private val EditorBg = Color(0xFF101010)
 private val EditorPanel = Color(0xFF1D1D1D)
@@ -59,8 +64,17 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
     val timelineDuration = clips.sumOf { it.durationMs }.coerceAtLeast(1L)
     val timelinePosition = clips.take(selected.coerceIn(0, clips.size)).sumOf { it.durationMs } +
         (clip?.let { (playhead - it.startMs).coerceIn(0L, it.durationMs) } ?: 0L)
-    var timelineDragging by remember { mutableStateOf(false) }
-    var scrubTimelineMs by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val timelineScroll = rememberScrollState()
+    var timelineViewportPx by remember { mutableIntStateOf(0) }
+    val clipWidthsPx = remember(clips, density) {
+        clips.map { item -> with(density) { maxOf(item.durationMs / 1000f * 10f, 90f).dp.toPx() } }
+    }
+    val clipStartsPx = remember(clipWidthsPx) {
+        clipWidthsPx.runningFold(0f) { total, width -> total + width }
+    }
+    var autoScrollingTimeline by remember { mutableStateOf(false) }
+    val latestTimelinePosition by rememberUpdatedState(timelinePosition)
 
     fun replaceTrack(index: Int, replacement: Track) {
         update(project.copy(tracks = project.tracks.mapIndexed { i, old -> if (i == index) replacement else old }))
@@ -122,6 +136,57 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
         }
     }
 
+    // The playhead stays in the middle; dragging the filmstrip moves source time beneath it.
+    LaunchedEffect(timelineScroll, clips, clipWidthsPx, timelineViewportPx) {
+        snapshotFlow { timelineScroll.value }.distinctUntilChanged().collectLatest { scrollPx ->
+            if (clips.isEmpty() || timelineViewportPx == 0) return@collectLatest
+            delay(45)
+            if (autoScrollingTimeline) return@collectLatest
+            var x = scrollPx.toFloat().coerceIn(0f, clipWidthsPx.sum())
+            var index = clips.lastIndex
+            var localMs = clips.last().durationMs
+            for (i in clips.indices) {
+                val width = clipWidthsPx[i].coerceAtLeast(1f)
+                if (x <= width || i == clips.lastIndex) {
+                    index = i
+                    localMs = (x / width * clips[i].durationMs).toLong().coerceIn(0L, clips[i].durationMs)
+                    break
+                }
+                x -= width
+            }
+            val target = clips[index].startMs + localMs
+            if (selected != index || (playhead - clips[index].startMs - localMs).let { kotlin.math.abs(it) > 90L }) {
+                videoView?.pause()
+                playing = false
+                val sameClip = selected == index
+                selected = index
+                playhead = target
+                if (sameClip) videoView?.seekTo(target.toInt())
+            }
+        }
+    }
+
+    LaunchedEffect(playing, clips, clipWidthsPx) {
+        while (playing && clips.isNotEmpty()) {
+            var remaining = latestTimelinePosition
+            var targetPx = 0f
+            for (i in clips.indices) {
+                val width = clipWidthsPx[i]
+                if (remaining <= clips[i].durationMs || i == clips.lastIndex) {
+                    targetPx += (remaining.toFloat() / clips[i].durationMs.coerceAtLeast(1L) * width)
+                    break
+                }
+                remaining -= clips[i].durationMs
+                targetPx += width
+            }
+            autoScrollingTimeline = true
+            timelineScroll.scrollTo(targetPx.toInt().coerceIn(0, timelineScroll.maxValue))
+            delay(70)
+            autoScrollingTimeline = false
+            delay(60)
+        }
+    }
+
     Column(modifier.fillMaxSize().background(EditorBg)) {
         // Compact CapCut-inspired header: leave the picture and timeline most of the screen.
         Row(
@@ -179,8 +244,8 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
 
         Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${if (clip == null) "00:00" else seconds(playhead.coerceIn(clip.startMs, clip.endMs))}  /  ${
-                if (clips.isEmpty()) "${project.video.length}s" else seconds(clips.sumOf { it.durationMs })
+            Text("${seconds(timelinePosition)}  /  ${
+                if (clips.isEmpty()) "${project.video.length}s" else seconds(timelineDuration)
             }", color = Muted, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { showVideo = true }) { Text("비율 9:16", color = Muted, fontSize = 12.sp) }
@@ -211,77 +276,61 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${if (clip == null) "00:00" else seconds(playhead.coerceIn(clip.startMs, clip.endMs))}",
-                    color = Muted, fontSize = 10.sp)
-                Slider(
-                    value = if (timelineDragging) scrubTimelineMs.coerceIn(0f, timelineDuration.toFloat())
-                        else timelinePosition.coerceIn(0L, timelineDuration).toFloat(),
-                    onValueChange = { scrubTimelineMs = it; timelineDragging = true },
-                    onValueChangeFinished = {
-                        if (clips.isNotEmpty()) {
-                            videoView?.pause(); playing = false
-                            var remaining = scrubTimelineMs.toLong().coerceIn(0L, timelineDuration)
-                            val index = clips.indexOfFirst { item ->
-                                if (remaining <= item.durationMs) true else { remaining -= item.durationMs; false }
-                            }.takeIf { it >= 0 } ?: clips.lastIndex
-                            selected = index
-                            playhead = clips[index].startMs + remaining
-                            videoView?.seekTo(playhead.toInt())
-                        }
-                        timelineDragging = false
-                    },
-                    modifier = Modifier.weight(1f).height(28.dp),
-                    valueRange = 0f..timelineDuration.toFloat(),
-                    enabled = clips.isNotEmpty(),
-                    colors = SliderDefaults.colors(thumbColor = EditorCyan, activeTrackColor = EditorCyan)
-                )
-                Text(if (clips.isEmpty()) "${project.video.length}s" else seconds(timelineDuration),
-                    color = Muted, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(24.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(seconds(timelinePosition), color = EditorCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (clips.isEmpty()) "${project.video.length}s" else seconds(timelineDuration), color = Muted, fontSize = 11.sp)
             }
-            Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 58.dp, max = 64.dp), contentAlignment = Alignment.Center) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 74.dp, end = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 142.dp, max = 174.dp)
+                .onSizeChanged { timelineViewportPx = it.width }) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().height(66.dp).horizontalScroll(timelineScroll)
+                        .padding(start = with(density) { (timelineViewportPx / 2).toDp() },
+                            end = with(density) { (timelineViewportPx / 2).toDp() }),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     clips.forEachIndexed { index, item ->
-                        Box(Modifier.width(112.dp).height(58.dp).clip(RoundedCornerShape(5.dp))
+                        val width = with(density) { clipWidthsPx.getOrElse(index) { 90f }.toDp() }
+                        Box(Modifier.width(width).height(58.dp).clip(RoundedCornerShape(5.dp))
                             .background(EditorLine)
                             .border(if (index == selected) 2.dp else 1.dp,
                                 if (index == selected) EditorCyan else EditorLine, RoundedCornerShape(5.dp))
-                            .clickable { videoView?.pause(); playing = false; selected = index; playhead = item.startMs }
+                            .clickable {
+                                val target = clipStartsPx.getOrElse(index) { 0f }.toInt()
+                                scope.launch { timelineScroll.animateScrollTo(target) }
+                            }
                             .padding(2.dp)) {
                             ClipThumbnailStrip(item, Modifier.fillMaxSize())
                         }
                     }
-                    TextButton(onClick = { videoPicker.launch(arrayOf("video/*")) }, modifier = Modifier.width(44.dp).height(58.dp)) {
-                        Text("＋", fontSize = 23.sp, color = Color.White)
-                    }
                 }
-                Box(Modifier.width(2.dp).height(64.dp).background(Color.White.copy(alpha = .9f)))
-            }
-            if (clip != null) {
-                Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(clip.name, Modifier.weight(1f), color = Muted, fontSize = 10.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { editingClip = clip }) {
-                        Text("자르기 / 분할", color = EditorCyan, fontSize = 10.sp)
+                    if (clip != null) {
+                        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(clip.name, Modifier.weight(1f), color = Muted, fontSize = 10.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { editingClip = clip }) {
+                                Text("자르기 / 분할", color = EditorCyan, fontSize = 10.sp)
+                            }
+                            TextButton(onClick = {
+                                val revised = clips.filterIndexed { index, _ -> index != selected }
+                                update(project.copy(video = project.video.copy(footage = null, clips = revised)))
+                                selected = (selected - 1).coerceAtLeast(0)
+                                playhead = revised.getOrNull(selected)?.startMs ?: 0L
+                                playing = false
+                                videoView?.pause()
+                            }) { Text("삭제", color = Color(0xFFFF807A), fontSize = 10.sp) }
+                        }
                     }
-                    TextButton(onClick = {
-                        val revised = clips.filterIndexed { index, _ -> index != selected }
-                        update(project.copy(video = project.video.copy(footage = null, clips = revised)))
-                        selected = (selected - 1).coerceAtLeast(0)
-                        playhead = revised.getOrNull(selected)?.startMs ?: 0L
-                        playing = false
-                        videoView?.pause()
-                    }) { Text("삭제", color = Color(0xFFFF807A), fontSize = 10.sp) }
+                    TimelineLane("♫", if (project.video.audioName.isBlank()) "오디오 추가" else project.video.audioName,
+                        project.video.audioName.isNotBlank(), Modifier.fillMaxWidth().clickable { showVideo = true })
+                    TimelineLane("T", if (project.title.isBlank()) "텍스트 추가" else project.title,
+                        project.title.isNotBlank(), Modifier.fillMaxWidth().clickable { editText = true })
                 }
+                // CapCut-style fixed I playhead continues across the video, audio, and text lanes.
+                Box(Modifier.align(Alignment.TopCenter).width(2.dp).fillMaxHeight()
+                    .background(Color.White.copy(alpha = .95f)))
             }
-            TimelineLane("♫", if (project.video.audioName.isBlank()) "오디오 추가" else project.video.audioName,
-                project.video.audioName.isNotBlank(), Modifier.fillMaxWidth().clickable { showVideo = true })
-            TimelineLane("T", if (project.title.isBlank()) "텍스트 추가" else project.title,
-                project.title.isNotBlank(), Modifier.fillMaxWidth().clickable { editText = true })
-        }
 
         if (message.isNotBlank()) Text(message, color = Color(0xFFFF9088), fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth().background(EditorPanel).padding(horizontal = 12.dp, vertical = 4.dp))
