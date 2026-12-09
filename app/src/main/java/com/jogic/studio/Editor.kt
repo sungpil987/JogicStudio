@@ -331,6 +331,7 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                 Box(Modifier.align(Alignment.TopCenter).width(2.dp).fillMaxHeight()
                     .background(Color.White.copy(alpha = .95f)))
             }
+        }
 
         if (message.isNotBlank()) Text(message, color = Color(0xFFFF9088), fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth().background(EditorPanel).padding(horizontal = 12.dp, vertical = 4.dp))
