@@ -21,12 +21,12 @@ internal class GainAudioProcessor(
     private var samplePosition = 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.pcmEncoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.pcmEncoding != C.ENCODING_PCM_FLOAT
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
-        pcmEncoding = inputAudioFormat.pcmEncoding
+        pcmEncoding = inputAudioFormat.encoding
         return inputAudioFormat
     }
 
