@@ -670,7 +670,7 @@ internal fun VideoExportDialog(
 }
 
 @Composable
-private fun ClipThumbnailStrip(footage: Footage, modifier: Modifier = Modifier) {
+internal fun ClipThumbnailStrip(footage: Footage, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var frames by remember(footage.uri, footage.startMs, footage.endMs) { mutableStateOf(emptyList<Bitmap>()) }
     LaunchedEffect(footage.uri, footage.startMs, footage.endMs) {
