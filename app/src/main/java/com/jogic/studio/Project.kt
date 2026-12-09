@@ -40,12 +40,13 @@ internal data class Project(
     val commentary: String = "",
     val closing: String = "",
     val archived: Boolean = false,
+    val video: VideoSettings = VideoSettings(),
     val tracks: List<Track> = List(series.initialTracks) { Track() }
 ) {
     fun toJson() = JSONObject().put("id", id).put("series", series.name)
         .put("title", title).put("episode", episode).put("english", english)
         .put("korean", korean).put("commentary", commentary).put("closing", closing)
-        .put("archived", archived).put("tracks", JSONArray(tracks.map { it.toJson() }))
+        .put("archived", archived).put("video", video.toJson()).put("tracks", JSONArray(tracks.map { it.toJson() }))
 
     companion object {
         fun fromJson(json: JSONObject): Project {
@@ -58,6 +59,7 @@ internal data class Project(
                 english = json.optString("english"), korean = json.optString("korean"),
                 commentary = json.optString("commentary"), closing = json.optString("closing"),
                 archived = json.optBoolean("archived"),
+                video = VideoSettings.fromJson(json.optJSONObject("video")),
                 tracks = tracks.ifEmpty { List(series.initialTracks) { Track() } }
             )
         }
@@ -80,5 +82,24 @@ internal class ProjectStore(context: Context) {
 
     fun saveIdeas(text: String) {
         preferences.edit().putString("ideas", text).apply()
+    }
+}
+
+internal data class VideoSettings(
+    val audioUri: String = "",
+    val audioName: String = "",
+    val start: String = "0",
+    val length: String = "20",
+    val fades: Boolean = true
+) {
+    fun toJson() = JSONObject().put("audioUri", audioUri).put("audioName", audioName)
+        .put("start", start).put("length", length).put("fades", fades)
+
+    companion object {
+        fun fromJson(json: JSONObject?) = if (json == null) VideoSettings() else VideoSettings(
+            audioUri = json.optString("audioUri"), audioName = json.optString("audioName"),
+            start = json.optString("start", "0"), length = json.optString("length", "20"),
+            fades = json.optBoolean("fades", true)
+        )
     }
 }

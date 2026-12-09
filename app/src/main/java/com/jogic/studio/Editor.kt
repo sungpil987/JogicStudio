@@ -29,6 +29,7 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var pendingCover by rememberSaveable { mutableIntStateOf(-1) }
     var message by rememberSaveable { mutableStateOf("") }
+    var showVideo by rememberSaveable { mutableStateOf(false) }
     var previewClosing by rememberSaveable { mutableStateOf(false) }
     val track = project.tracks[selected]
 
@@ -61,6 +62,7 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
                 Text(if (previewClosing) "본문 미리보기" else "마지막 화면 미리보기")
             }
         }
+        Button(onClick = { showVideo = true }, modifier = Modifier.fillMaxWidth()) { Text("영상 만들기 · MP4") }
         Text("변경사항은 이 기기에 자동 저장돼.", color = Muted, fontSize = 12.sp)
         StudioField("영상 제목", project.title, { update(project.copy(title = it)) })
         StudioField("에피소드 번호", project.episode, { update(project.copy(episode = it)) })
@@ -120,6 +122,7 @@ internal fun Editor(project: Project, update: (Project) -> Unit, modifier: Modif
             if (it.isBlank()) previewClosing = false
         }, singleLine = false)
     }
+    if (showVideo) VideoExportDialog(project, { update(project.copy(video = it)) }) { showVideo = false }
 }
 
 @Composable
