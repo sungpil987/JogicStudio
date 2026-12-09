@@ -9,6 +9,7 @@ import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +53,7 @@ internal fun VideoExportDialog(
     var sourcePosition by remember { mutableLongStateOf(0L) }
     var sourceReady by remember { mutableStateOf(false) }
     var sourcePlayer by remember { mutableStateOf<VideoView?>(null) }
+    var sourcePlaying by remember { mutableStateOf(false) }
     val busy = renderJob != null || copying || checkingAudio || checkingVideo
 
     fun stopPreview() {
@@ -68,6 +70,7 @@ internal fun VideoExportDialog(
 
     fun change(settings: VideoSettings) {
         sourcePlayer?.pause()
+        sourcePlaying = false
         stopPreview()
         removeOutput()
         message = ""
@@ -78,6 +81,21 @@ internal fun VideoExportDialog(
         onDispose {
             stopPreview()
             removeOutput()
+        }
+    }
+
+    LaunchedEffect(sourcePlaying, settings.clips, settings.footage, selectedClipIndex) {
+        while (sourcePlaying) {
+            val current = sourcePlayer?.currentPosition?.toLong() ?: break
+            sourcePosition = current
+            val selectedClip = settings.timelineClips.getOrNull(selectedClipIndex)
+            if (selectedClip != null && current >= selectedClip.endMs) {
+                sourcePlayer?.pause()
+                sourcePlaying = false
+                sourcePosition = selectedClip.endMs
+                break
+            }
+            delay(60)
         }
     }
 
@@ -204,13 +222,38 @@ internal fun VideoExportDialog(
 
     val clips = settings.timelineClips
     val footage = clips.getOrNull(selectedClipIndex)
+    var clipHistory by remember { mutableStateOf<List<List<Footage>>>(emptyList()) }
+    var clipFuture by remember { mutableStateOf<List<List<Footage>>>(emptyList()) }
+
+    fun applyClips(next: List<Footage>, selection: Int = selectedClipIndex) {
+        clipHistory = (clipHistory + listOf(clips)).takeLast(30)
+        clipFuture = emptyList()
+        selectedClipIndex = selection.coerceIn(0, (next.size - 1).coerceAtLeast(0))
+        change(settings.copy(footage = null, clips = next))
+    }
+
+    fun undoClips() {
+        val previous = clipHistory.lastOrNull() ?: return
+        clipFuture = clipFuture + listOf(clips)
+        clipHistory = clipHistory.dropLast(1)
+        selectedClipIndex = selectedClipIndex.coerceIn(0, (previous.size - 1).coerceAtLeast(0))
+        change(settings.copy(footage = null, clips = previous))
+    }
+
+    fun redoClips() {
+        val next = clipFuture.lastOrNull() ?: return
+        clipHistory = (clipHistory + listOf(clips)).takeLast(30)
+        clipFuture = clipFuture.dropLast(1)
+        selectedClipIndex = selectedClipIndex.coerceIn(0, (next.size - 1).coerceAtLeast(0))
+        change(settings.copy(footage = null, clips = next))
+    }
+
     val edit = trimming
     if (edit != null) {
         FootageEditor(edit, onApply = {
             val revised = clips.toMutableList()
             if (editingClipIndex in revised.indices) revised[editingClipIndex] = it
-            change(settings.copy(footage = null, clips = revised))
-            selectedClipIndex = editingClipIndex
+            applyClips(revised, editingClipIndex)
             editingClipIndex = -1
             trimming = null
         }, onSplit = { left, right ->
@@ -220,8 +263,7 @@ internal fun VideoExportDialog(
                 revised.add(editingClipIndex + 1, right)
             }
             val splitIndex = editingClipIndex
-            change(settings.copy(footage = null, clips = revised))
-            selectedClipIndex = splitIndex
+            applyClips(revised, splitIndex)
             editingClipIndex = -1
             trimming = null
         }, close = { trimming = null })
@@ -240,6 +282,10 @@ internal fun VideoExportDialog(
                         Text("영상 클립 추가")
                     }
                     if (clips.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = ::undoClips, enabled = clipHistory.isNotEmpty()) { Text("되돌리기") }
+                            TextButton(onClick = ::redoClips, enabled = clipFuture.isNotEmpty()) { Text("다시 실행") }
+                        }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             clips.forEachIndexed { index, item ->
@@ -253,18 +299,17 @@ internal fun VideoExportDialog(
                                 val revised = clips.toMutableList().also { list ->
                                     val item = list.removeAt(selectedClipIndex); list.add(selectedClipIndex - 1, item)
                                 }
-                                selectedClipIndex--; change(settings.copy(footage = null, clips = revised))
+                                applyClips(revised, selectedClipIndex - 1)
                             }) { Text("← 앞") }
                             TextButton(enabled = selectedClipIndex < clips.lastIndex, onClick = {
                                 val revised = clips.toMutableList().also { list ->
                                     val item = list.removeAt(selectedClipIndex); list.add(selectedClipIndex + 1, item)
                                 }
-                                selectedClipIndex++; change(settings.copy(footage = null, clips = revised))
+                                applyClips(revised, selectedClipIndex + 1)
                             }) { Text("뒤 →") }
                             TextButton(onClick = {
                                 val revised = clips.filterIndexed { i, _ -> i != selectedClipIndex }
-                                selectedClipIndex = (selectedClipIndex - 1).coerceAtLeast(0)
-                                change(settings.copy(footage = null, clips = revised))
+                                applyClips(revised, (selectedClipIndex - 1).coerceAtLeast(0))
                             }) { Text("클립 삭제") }
                         }
                     }
@@ -281,7 +326,7 @@ internal fun VideoExportDialog(
                                     sourceReady = true
                                     player.seekTo(footage.startMs.toInt())
                                 }
-                                setOnCompletionListener { sourcePosition = footage.endMs }
+                                setOnCompletionListener { sourcePosition = footage.endMs; sourcePlaying = false }
                                 setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
                             } },
                             modifier = Modifier.fillMaxWidth().height(200.dp),
@@ -289,7 +334,7 @@ internal fun VideoExportDialog(
                         )
                         Slider(
                             value = sourcePosition.coerceIn(footage.startMs, footage.endMs).toFloat(),
-                            onValueChange = { sourcePlayer?.pause(); sourcePosition = it.toLong() },
+                            onValueChange = { sourcePlayer?.pause(); sourcePlaying = false; sourcePosition = it.toLong() },
                             onValueChangeFinished = { sourcePlayer?.seekTo(sourcePosition.toInt()) },
                             valueRange = footage.startMs.toFloat()..footage.endMs.toFloat(),
                             enabled = sourceReady
@@ -297,60 +342,82 @@ internal fun VideoExportDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
                                 sourcePlayer?.let { view ->
-                                    if (view.isPlaying) view.pause() else {
+                                    if (view.isPlaying) { view.pause(); sourcePlaying = false } else {
                                         if (sourcePosition >= footage.endMs) {
                                             sourcePosition = footage.startMs
                                             view.seekTo(footage.startMs.toInt())
                                         }
                                         view.start()
+                                        sourcePlaying = true
                                     }
                                 }
                             }, enabled = sourceReady) { Text("재생 / 일시정지") }
                             Text("${seconds(sourcePosition)}초", color = Muted)
                         }
                         Text("편집 타임라인", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("영상", color = Muted, style = MaterialTheme.typography.labelSmall)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val footageChip: @Composable () -> Unit = {
-                                Surface(color = Series.ARCHIVE.accent.copy(alpha = .2f),
-                                    shape = MaterialTheme.shapes.small) {
-                                    Text("영상 ${seconds(footage.durationMs)}초", modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            clips.forEachIndexed { index, item ->
+                                Surface(
+                                    color = if (index == selectedClipIndex) Series.ARCHIVE.accent.copy(alpha = .35f)
+                                        else Series.ARCHIVE.accent.copy(alpha = .16f),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.clickable {
+                                        selectedClipIndex = index
+                                        sourcePosition = item.startMs
+                                        sourcePlayer?.pause()
+                                        sourcePlaying = false
+                                    }
+                                ) {
+                                    Text("${index + 1} · ${seconds(item.durationMs)}s",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                         color = Series.ARCHIVE.accent)
                                 }
-                            }
-                            val cardChip: @Composable () -> Unit = {
-                                Surface(color = Lime.copy(alpha = .18f), shape = MaterialTheme.shapes.small) {
-                                    Text("${project.series.name} 카드", modifier = Modifier.padding(10.dp), color = Lime)
+                                if (item.placement != Placement.ONLY && index == clips.lastIndex) {
+                                    Surface(color = Lime.copy(alpha = .18f), shape = MaterialTheme.shapes.small) {
+                                        Text("${project.series.name} 카드", modifier = Modifier.padding(10.dp), color = Lime)
+                                    }
                                 }
                             }
-                            when (footage.placement) {
-                                Placement.BEFORE -> { footageChip(); cardChip() }
-                                Placement.AFTER -> { cardChip(); footageChip() }
-                                Placement.ONLY -> footageChip()
+                        }
+                        if (settings.audioUri.isNotBlank()) {
+                            Text("음원 · ${settings.audioName}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Surface(color = Series.DECODED.accent.copy(alpha = .16f), shape = MaterialTheme.shapes.small) {
+                                Text("♫  ${settings.start}s부터 · ${settings.length}s",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    color = Series.DECODED.accent)
                             }
                         }
                         Row {
                             TextButton(onClick = { stopPreview(); trimming = footage }) { Text("영상 자르기") }
                             TextButton(onClick = {
                                 val revised = clips.filterIndexed { i, _ -> i != selectedClipIndex }
-                                selectedClipIndex = (selectedClipIndex - 1).coerceAtLeast(0)
-                                change(settings.copy(footage = null, clips = revised))
+                                applyClips(revised, (selectedClipIndex - 1).coerceAtLeast(0))
                             }) { Text("클립 삭제") }
                         }
                         Text("영상 위치")
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Placement.entries.forEach { placement ->
                                 FilterChip(selected = footage.placement == placement,
-                                    onClick = { change(settings.copy(footage = footage.copy(placement = placement))) },
+                                    onClick = {
+                                        applyClips(clips.toMutableList().also {
+                                            it[selectedClipIndex] = footage.copy(placement = placement)
+                                        })
+                                    },
                                     label = { Text(placement.label) })
                             }
                         }
                         EditorSwitch("세로 화면 채우기", footage.crop) {
-                            change(settings.copy(footage = footage.copy(crop = it)))
+                            applyClips(clips.toMutableList().also { list ->
+                                list[selectedClipIndex] = footage.copy(crop = it)
+                            })
                         }
                         if (settings.audioUri.isBlank()) {
                             EditorSwitch("원본 영상 소리 끄기", footage.mute) {
-                                change(settings.copy(footage = footage.copy(mute = it)))
+                                applyClips(clips.toMutableList().also { list ->
+                                    list[selectedClipIndex] = footage.copy(mute = it)
+                                })
                             }
                         } else Text("추가한 음원이 원본 영상 소리를 대체해.", color = Muted)
                         HorizontalDivider()
