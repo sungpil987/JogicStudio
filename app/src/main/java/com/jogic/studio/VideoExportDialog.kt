@@ -1,6 +1,8 @@
 package com.jogic.studio
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -15,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -318,20 +322,23 @@ internal fun VideoExportDialog(
                         Text("${seconds(footage.startMs)}초 ~ ${seconds(footage.endMs)}초 · ${seconds(footage.durationMs)}초",
                             color = Muted)
                         Text("잘라낸 영상 미리보기", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        AndroidView(
-                            factory = { viewContext -> VideoView(viewContext).apply {
-                                sourcePlayer = this
-                                setVideoURI(Uri.parse(footage.uri))
-                                setOnPreparedListener { player ->
-                                    sourceReady = true
-                                    player.seekTo(footage.startMs.toInt())
-                                }
-                                setOnCompletionListener { sourcePosition = footage.endMs; sourcePlaying = false }
-                                setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
-                            } },
-                            modifier = Modifier.fillMaxWidth().height(200.dp),
-                            onRelease = { it.stopPlayback(); sourcePlayer = null; sourceReady = false }
-                        )
+                        key(footage.uri, selectedClipIndex) {
+                            AndroidView(
+                                factory = { viewContext -> VideoView(viewContext).apply {
+                                    sourcePlayer = this
+                                    sourceReady = false
+                                    setVideoURI(Uri.parse(footage.uri))
+                                    setOnPreparedListener { player ->
+                                        sourceReady = true
+                                        player.seekTo(footage.startMs.toInt())
+                                    }
+                                    setOnCompletionListener { sourcePosition = footage.endMs; sourcePlaying = false }
+                                    setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
+                                } },
+                                modifier = Modifier.fillMaxWidth().height(200.dp),
+                                onRelease = { it.stopPlayback(); sourcePlayer = null; sourceReady = false }
+                            )
+                        }
                         Slider(
                             value = sourcePosition.coerceIn(footage.startMs, footage.endMs).toFloat(),
                             onValueChange = { sourcePlayer?.pause(); sourcePlaying = false; sourcePosition = it.toLong() },
@@ -357,7 +364,7 @@ internal fun VideoExportDialog(
                         Text("편집 타임라인", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Text("영상", color = Muted, style = MaterialTheme.typography.labelSmall)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             clips.forEachIndexed { index, item ->
                                 Surface(
                                     color = if (index == selectedClipIndex) Series.ARCHIVE.accent.copy(alpha = .35f)
@@ -370,9 +377,14 @@ internal fun VideoExportDialog(
                                         sourcePlaying = false
                                     }
                                 ) {
-                                    Text("${index + 1} · ${seconds(item.durationMs)}s",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        color = Series.ARCHIVE.accent)
+                                    Column(Modifier.width(116.dp).padding(5.dp)) {
+                                        ClipThumbnailStrip(item, Modifier.fillMaxWidth().height(58.dp))
+                                        Text("${index + 1} · ${seconds(item.durationMs)}s",
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 6.dp),
+                                            color = Series.ARCHIVE.accent,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1)
+                                    }
                                 }
                                 if (item.placement != Placement.ONLY && index == clips.lastIndex) {
                                     Surface(color = Lime.copy(alpha = .18f), shape = MaterialTheme.shapes.small) {
@@ -505,6 +517,47 @@ internal fun VideoExportDialog(
             }) { Text(if (renderJob != null) "취소" else "닫기") }
         }
     )
+}
+
+@Composable
+private fun ClipThumbnailStrip(footage: Footage, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val frames by produceState<List<Bitmap>>(emptyList(), footage.uri, footage.startMs, footage.endMs) {
+        value = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, Uri.parse(footage.uri))
+                val span = (footage.endMs - footage.startMs).coerceAtLeast(1L)
+                (0..3).mapNotNull { index ->
+                    val atMs = footage.startMs + span * index / 3
+                    retriever.getFrameAtTime(atMs * 1_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?.let { frame ->
+                            val width = 192
+                            val height = (frame.height * width.toFloat() / frame.width).toInt().coerceAtLeast(1)
+                            Bitmap.createScaledBitmap(frame, width, height, true).also { if (it !== frame) frame.recycle() }
+                        }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (frames.isEmpty()) {
+            repeat(4) {
+                Surface(Modifier.weight(1f).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceVariant) {}
+            }
+        } else {
+            frames.forEach { bitmap ->
+                androidx.compose.foundation.Image(
+                    bitmap = bitmap.asImageBitmap(), contentDescription = "영상 장면",
+                    modifier = Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop
+                )
+            }
+        }
+    }
 }
 
 @Composable
