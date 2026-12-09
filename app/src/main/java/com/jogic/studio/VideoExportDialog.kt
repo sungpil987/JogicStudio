@@ -12,12 +12,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 @Composable
@@ -237,6 +242,7 @@ internal fun VideoExportDialog(
         (footage?.let { (sourcePosition - it.startMs).coerceIn(0L, it.durationMs) } ?: 0L)
     var scrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableFloatStateOf(0f) }
+    var timelineZoom by remember { mutableFloatStateOf(1f) }
 
     fun seekTimeline(targetMs: Long) {
         if (clips.isEmpty()) return
@@ -275,6 +281,12 @@ internal fun VideoExportDialog(
         clipFuture = clipFuture.dropLast(1)
         selectedClipIndex = selectedClipIndex.coerceIn(0, (next.size - 1).coerceAtLeast(0))
         change(settings.copy(footage = null, clips = next))
+    }
+
+    fun moveClip(from: Int, to: Int) {
+        if (from !in clips.indices || to !in clips.indices || from == to) return
+        val revised = clips.toMutableList().also { list -> list.add(to, list.removeAt(from)) }
+        applyClips(revised, to)
     }
 
     val edit = trimming
@@ -405,9 +417,26 @@ internal fun VideoExportDialog(
                             Text("${seconds(timelineDuration)}초", color = Muted, style = MaterialTheme.typography.labelSmall)
                         }
                         Text("영상", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("순서는 클립을 길게 눌러 끌어 바꿔", color = Muted,
+                                style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { timelineZoom = (timelineZoom - .25f).coerceAtLeast(.75f) },
+                                enabled = timelineZoom > .75f) { Text("−") }
+                            Text("${(timelineZoom * 100).roundToInt()}%", color = Muted,
+                                style = MaterialTheme.typography.labelSmall)
+                            TextButton(onClick = { timelineZoom = (timelineZoom + .25f).coerceAtMost(2f) },
+                                enabled = timelineZoom < 2f) { Text("+") }
+                        }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             clips.forEachIndexed { index, item ->
+                                val currentIndex by rememberUpdatedState(index)
+                                val currentMoveClip by rememberUpdatedState<(Int, Int) -> Unit> { from, to ->
+                                    moveClip(from, to)
+                                }
+                                var dragDistance by remember(item.uri, item.startMs, item.endMs) {
+                                    mutableFloatStateOf(0f)
+                                }
                                 Surface(
                                     color = if (index == selectedClipIndex) Series.ARCHIVE.accent.copy(alpha = .35f)
                                         else Series.ARCHIVE.accent.copy(alpha = .16f),
@@ -417,9 +446,25 @@ internal fun VideoExportDialog(
                                         sourcePosition = item.startMs
                                         sourcePlayer?.pause()
                                         sourcePlaying = false
-                                    }
+                                    }.pointerInput(item.uri, item.startMs, item.endMs, timelineZoom) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dragDistance = 0f },
+                                            onDragCancel = { dragDistance = 0f },
+                                            onDragEnd = {
+                                                val step = (124.dp * timelineZoom).toPx()
+                                                val shift = (dragDistance / step).roundToInt()
+                                                val target = (currentIndex + shift).coerceIn(clips.indices)
+                                                if (shift != 0) currentMoveClip(currentIndex, target)
+                                                dragDistance = 0f
+                                            },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragDistance += amount.x
+                                            }
+                                        )
+                                    }.graphicsLayer { translationX = dragDistance }
                                 ) {
-                                    Column(Modifier.width(116.dp).padding(5.dp)) {
+                                    Column(Modifier.width(116.dp * timelineZoom).padding(5.dp)) {
                                         ClipThumbnailStrip(item, Modifier.fillMaxWidth().height(58.dp))
                                         Text("${index + 1} · ${seconds(item.durationMs)}s",
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 6.dp),
