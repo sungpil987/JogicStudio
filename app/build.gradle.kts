@@ -14,8 +14,8 @@ android {
         manifestPlaceholders["studioLabel"] = if (sideBySide) "JOGIC STUDIO Video" else "JOGIC STUDIO"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.0"
+        versionCode = 13
+        versionName = "2.1"
     }
     buildFeatures { compose = true }
     compileOptions {

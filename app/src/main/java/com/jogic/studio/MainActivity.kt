@@ -14,10 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,14 +46,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { HOME, PROJECTS, IDEAS, ARCHIVE }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Studio(store: ProjectStore) {
     var projects by remember { mutableStateOf(store.load()) }
-    var ideas by remember { mutableStateOf(store.loadIdeas()) }
-    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var activeId by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     val active = projects.find { it.id == activeId }
@@ -74,11 +66,10 @@ private fun Studio(store: ProjectStore) {
         choosing = false
     }
 
-    BackHandler(active != null || choosing || tab != Tab.HOME) {
+    BackHandler(active != null || choosing) {
         when {
             choosing -> choosing = false
             active != null -> activeId = null
-            else -> tab = Tab.HOME
         }
     }
 
@@ -92,33 +83,7 @@ private fun Studio(store: ProjectStore) {
                             Icon(Icons.Default.ArrowBack, contentDescription = "뒤로")
                         }
                     },
-                    actions = {
-                        TextButton(onClick = {
-                            update(active.copy(archived = !active.archived))
-                            tab = if (active.archived) Tab.PROJECTS else Tab.ARCHIVE
-                            activeId = null
-                        }) { Text(if (active.archived) "복원" else "보관") }
-                    }
                 )
-            }
-        },
-        bottomBar = {
-            if (active == null) {
-                NavigationBar(containerColor = Panel) {
-                    val labels = listOf("홈", "프로젝트", "아이디어", "보관함")
-                    val icons = listOf(Icons.Default.Home, Icons.Default.List, Icons.Default.Edit, Icons.Default.FavoriteBorder)
-                    Tab.entries.forEachIndexed { index, destination ->
-                        NavigationBarItem(
-                            selected = tab == destination, onClick = { tab = destination },
-                            icon = { Icon(icons[index], contentDescription = null) },
-                            label = { Text(labels[index]) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Ink, selectedTextColor = Lime,
-                                indicatorColor = Lime
-                            )
-                        )
-                    }
-                }
             }
         }
     ) { padding ->
@@ -127,43 +92,22 @@ private fun Studio(store: ProjectStore) {
                 Editor(active, ::update, Modifier.padding(padding))
             }
         } else {
-            key(tab) {
-                Column(
-                    Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(15.dp)
-                ) {
-                    when (tab) {
-                        Tab.HOME -> {
-                            Heading("JOGIC STUDIO")
-                            Card(onClick = { choosing = true }, colors = CardDefaults.cardColors(containerColor = Panel)) {
-                                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Add, contentDescription = null, tint = Lime)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text("새로운 쇼츠 만들기", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                                }
-                            }
-                            SeriesGrid(::create)
-                            Text("작업 중인 프로젝트", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                            ProjectList(projects.filterNot { it.archived }.take(3), "새 쇼츠를 만들면 여기에 표시돼.") { activeId = it }
-                        }
-                        Tab.PROJECTS -> {
-                            Heading("프로젝트")
-                            ProjectList(projects.filterNot { it.archived }, "작업 중인 프로젝트가 없어.") { activeId = it }
-                        }
-                        Tab.IDEAS -> {
-                            Heading("아이디어")
-                            StudioField("쇼츠 소재와 메모", ideas, {
-                                ideas = it
-                                store.saveIdeas(it)
-                            }, singleLine = false, minLines = 8)
-                        }
-                        Tab.ARCHIVE -> {
-                            Heading("보관함")
-                            ProjectList(projects.filter { it.archived }, "보관한 프로젝트가 없어.") { activeId = it }
-                        }
+            Column(
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(15.dp)
+            ) {
+                Heading("JOGIC STUDIO")
+                Card(onClick = { choosing = true }, colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Lime)
+                        Spacer(Modifier.width(12.dp))
+                        Text("새 쇼츠 만들기", fontWeight = FontWeight.Bold, fontSize = 19.sp)
                     }
                 }
+                SeriesGrid(::create)
+                Text("내 프로젝트 · ${projects.size}", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                ProjectList(projects, "새 쇼츠를 만들면 여기에 모여.") { activeId = it }
             }
         }
     }

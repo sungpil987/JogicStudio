@@ -63,11 +63,7 @@ internal fun VideoExportDialog(
     var sourceReady by remember { mutableStateOf(false) }
     var sourcePlayer by remember { mutableStateOf<VideoView?>(null) }
     var sourcePlaying by remember { mutableStateOf(false) }
-    val waveformStartMs = ((settings.start.toDoubleOrNull() ?: 0.0) * 1000).toLong()
-        .coerceIn(0L, duration ?: Long.MAX_VALUE)
-    val requestedWaveformMs = ((settings.length.toDoubleOrNull() ?: 20.0) * 1000).toLong().coerceAtLeast(1L)
-    val waveformDurationMs = duration?.let { (it - waveformStartMs).coerceAtLeast(1L).coerceAtMost(requestedWaveformMs) }
-        ?: requestedWaveformMs
+    var continueTimelinePlayback by remember { mutableStateOf(false) }
     val busy = renderJob != null || copying || checkingAudio || checkingVideo
 
     fun stopPreview() {
@@ -106,7 +102,15 @@ internal fun VideoExportDialog(
             if (selectedClip != null && current >= selectedClip.endMs) {
                 sourcePlayer?.pause()
                 sourcePlaying = false
-                sourcePosition = selectedClip.endMs
+                val next = settings.timelineClips.getOrNull(selectedClipIndex + 1)
+                if (next != null) {
+                    continueTimelinePlayback = true
+                    selectedClipIndex++
+                    sourcePosition = next.startMs
+                } else {
+                    continueTimelinePlayback = false
+                    sourcePosition = selectedClip.endMs
+                }
                 break
             }
             delay(60)
@@ -317,7 +321,12 @@ internal fun VideoExportDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
-        properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy),
+        modifier = Modifier.fillMaxSize(),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = !busy,
+            dismissOnClickOutside = !busy
+        ),
         title = { Text("영상 만들기") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -325,6 +334,65 @@ internal fun VideoExportDialog(
                 if (!busy && output == null) {
                     OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
                         Text("영상 클립 추가")
+                    }
+                    if (footage != null) {
+                        Text("미리보기", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Box(
+                            Modifier.fillMaxWidth().height(290.dp),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            key(footage.uri, selectedClipIndex) {
+                                AndroidView(
+                                    factory = { viewContext -> VideoView(viewContext).apply {
+                                        sourcePlayer = this
+                                        sourceReady = false
+                                        setVideoURI(Uri.parse(footage.uri))
+                                        setOnPreparedListener { player ->
+                                            sourceReady = true
+                                            player.setOnSeekCompleteListener {
+                                                if (continueTimelinePlayback) {
+                                                    continueTimelinePlayback = false
+                                                    start()
+                                                    sourcePlaying = true
+                                                }
+                                            }
+                                            player.seekTo(sourcePosition.coerceIn(footage.startMs, footage.endMs).toInt())
+                                        }
+                                        setOnCompletionListener { sourcePosition = footage.endMs; sourcePlaying = false }
+                                        setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
+                                    } },
+                                    modifier = Modifier.fillMaxHeight().aspectRatio(9f / 16f),
+                                    onRelease = { it.stopPlayback(); sourcePlayer = null; sourceReady = false }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                sourcePlayer?.let { view ->
+                                    if (view.isPlaying) { view.pause(); sourcePlaying = false } else {
+                                        if (sourcePosition >= footage.endMs) {
+                                            sourcePosition = footage.startMs
+                                            view.seekTo(footage.startMs.toInt())
+                                        }
+                                        view.start()
+                                        sourcePlaying = true
+                                    }
+                                }
+                            }, enabled = sourceReady) { Text(if (sourcePlaying) "일시정지" else "재생") }
+                            Text("${footage.name} · ${seconds(sourcePosition)}초", color = Muted,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        Slider(
+                            value = sourcePosition.coerceIn(footage.startMs, footage.endMs).toFloat(),
+                            onValueChange = {
+                                continueTimelinePlayback = false
+                                sourcePlayer?.pause(); sourcePlaying = false; sourcePosition = it.toLong()
+                            },
+                            onValueChangeFinished = { sourcePlayer?.seekTo(sourcePosition.toInt()) },
+                            valueRange = footage.startMs.toFloat()..footage.endMs.toFloat(),
+                            enabled = sourceReady
+                        )
                     }
                     if (clips.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -362,46 +430,6 @@ internal fun VideoExportDialog(
                         Text(footage.name)
                         Text("${seconds(footage.startMs)}초 ~ ${seconds(footage.endMs)}초 · ${seconds(footage.durationMs)}초",
                             color = Muted)
-                        Text("잘라낸 영상 미리보기", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        key(footage.uri, selectedClipIndex) {
-                            AndroidView(
-                                factory = { viewContext -> VideoView(viewContext).apply {
-                                    sourcePlayer = this
-                                    sourceReady = false
-                                    setVideoURI(Uri.parse(footage.uri))
-                                    setOnPreparedListener { player ->
-                                        sourceReady = true
-                                        player.seekTo(sourcePosition.coerceIn(footage.startMs, footage.endMs).toInt())
-                                    }
-                                    setOnCompletionListener { sourcePosition = footage.endMs; sourcePlaying = false }
-                                    setOnErrorListener { _, _, _ -> message = "미리보기에서 영상을 재생할 수 없어."; true }
-                                } },
-                                modifier = Modifier.fillMaxWidth().height(200.dp),
-                                onRelease = { it.stopPlayback(); sourcePlayer = null; sourceReady = false }
-                            )
-                        }
-                        Slider(
-                            value = sourcePosition.coerceIn(footage.startMs, footage.endMs).toFloat(),
-                            onValueChange = { sourcePlayer?.pause(); sourcePlaying = false; sourcePosition = it.toLong() },
-                            onValueChangeFinished = { sourcePlayer?.seekTo(sourcePosition.toInt()) },
-                            valueRange = footage.startMs.toFloat()..footage.endMs.toFloat(),
-                            enabled = sourceReady
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = {
-                                sourcePlayer?.let { view ->
-                                    if (view.isPlaying) { view.pause(); sourcePlaying = false } else {
-                                        if (sourcePosition >= footage.endMs) {
-                                            sourcePosition = footage.startMs
-                                            view.seekTo(footage.startMs.toInt())
-                                        }
-                                        view.start()
-                                        sourcePlaying = true
-                                    }
-                                }
-                            }, enabled = sourceReady) { Text("재생 / 일시정지") }
-                            Text("${seconds(sourcePosition)}초", color = Muted)
-                        }
                         Text("편집 타임라인", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Text("재생 위치  ${seconds(if (scrubbing) scrubPosition.toLong() else timelinePosition)}초  /  ${seconds(timelineDuration)}초",
                             color = Muted, style = MaterialTheme.typography.labelMedium)
@@ -446,6 +474,7 @@ internal fun VideoExportDialog(
                                         else Series.ARCHIVE.accent.copy(alpha = .16f),
                                     shape = MaterialTheme.shapes.small,
                                     modifier = Modifier.clickable {
+                                        continueTimelinePlayback = false
                                         selectedClipIndex = index
                                         sourcePosition = item.startMs
                                         sourcePlayer?.pause()
@@ -536,12 +565,6 @@ internal fun VideoExportDialog(
                     }
                     if (settings.audioUri.isNotBlank()) {
                         Text(settings.audioName)
-                        AudioWaveformTrack(
-                            uri = settings.audioUri,
-                            startMs = waveformStartMs,
-                            durationMs = waveformDurationMs,
-                            color = Series.DECODED.accent
-                        )
                         duration?.let { Text(String.format(Locale.KOREA, "음원 길이 %.2f초", it / 1000.0), color = Muted) }
                         StudioField("음원 시작(초)", settings.start, { change(settings.copy(start = it)) })
                         Text("배경음 볼륨 ${ (settings.musicVolume * 100).roundToInt() }%", color = Muted)
