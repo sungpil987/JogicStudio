@@ -544,7 +544,6 @@ private fun ClipThumbnailStrip(footage: Footage, modifier: Modifier = Modifier) 
                 runCatching { retriever.release() }
             }
         }
-        value = loadedFrames
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         if (frames.isEmpty()) {
