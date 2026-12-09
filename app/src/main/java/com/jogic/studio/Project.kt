@@ -91,16 +91,23 @@ internal data class VideoSettings(
     val start: String = "0",
     val length: String = "20",
     val fades: Boolean = true,
-    val footage: Footage? = null
+    val footage: Footage? = null,
+    val clips: List<Footage> = emptyList()
 ) {
+    val timelineClips: List<Footage> get() = clips.ifEmpty { listOfNotNull(footage) }
+
     fun toJson() = JSONObject().put("audioUri", audioUri).put("audioName", audioName)
-        .put("start", start).put("length", length).put("fades", fades).put("footage", footage?.toJson())
+        .put("start", start).put("length", length).put("fades", fades)
+        .put("footage", footage?.toJson()).put("clips", JSONArray(timelineClips.map { it.toJson() }))
 
     companion object {
         fun fromJson(json: JSONObject?) = if (json == null) VideoSettings() else VideoSettings(
             audioUri = json.optString("audioUri"), audioName = json.optString("audioName"),
             start = json.optString("start", "0"), length = json.optString("length", "20"),
-            fades = json.optBoolean("fades", true), footage = Footage.fromJson(json.optJSONObject("footage"))
+            fades = json.optBoolean("fades", true), footage = Footage.fromJson(json.optJSONObject("footage")),
+            clips = json.optJSONArray("clips")?.let { array ->
+                List(array.length()) { Footage.fromJson(array.optJSONObject(it)) }.filterNotNull()
+            }.orEmpty()
         )
     }
 }

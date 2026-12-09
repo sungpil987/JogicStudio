@@ -41,6 +41,8 @@ internal fun VideoExportDialog(
     var output by remember { mutableStateOf<File?>(null) }
     var copying by remember { mutableStateOf(false) }
     var trimming by remember { mutableStateOf<Footage?>(null) }
+    var editingClipIndex by remember { mutableIntStateOf(-1) }
+    var selectedClipIndex by remember { mutableIntStateOf(0) }
     var checkingVideo by remember { mutableStateOf(false) }
     var checkingAudio by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -117,14 +119,17 @@ internal fun VideoExportDialog(
             checkingVideo = true
             scope.launch {
                 try {
-                    trimming = withContext(Dispatchers.IO) {
+                    val incoming = withContext(Dispatchers.IO) {
                         val info = footageInfo(context, uri)
                         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
                             null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "선택한 영상"
                         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        Footage(uri.toString(), name, 0, info.durationMs.coerceAtMost(15_000),
-                            settings.footage?.placement ?: Placement.BEFORE)
+                        val incoming = Footage(uri.toString(), name, 0, info.durationMs.coerceAtMost(15_000),
+                            settings.timelineClips.lastOrNull()?.placement ?: Placement.BEFORE)
+                        incoming
                     }
+                    editingClipIndex = settings.timelineClips.size
+                    trimming = incoming
                     stopPreview()
                 } catch (error: CancellationException) {
                     throw error
@@ -197,11 +202,16 @@ internal fun VideoExportDialog(
         }
     }
 
-    val footage = settings.footage
+    val clips = settings.timelineClips
+    val footage = clips.getOrNull(selectedClipIndex)
     val edit = trimming
     if (edit != null) {
         FootageEditor(edit, onApply = {
-            change(settings.copy(footage = it))
+            val revised = clips.toMutableList()
+            if (editingClipIndex in revised.indices) revised[editingClipIndex] = it
+            change(settings.copy(footage = null, clips = revised))
+            selectedClipIndex = editingClipIndex
+            editingClipIndex = -1
             trimming = null
         }, close = { trimming = null })
         return
@@ -216,7 +226,36 @@ internal fun VideoExportDialog(
                 Text("1080 × 1920 · MP4", color = Muted)
                 if (!busy && output == null) {
                     OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
-                        Text(if (footage == null) "영상 불러오기" else "영상 바꾸기")
+                        Text("영상 클립 추가")
+                    }
+                    if (clips.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            clips.forEachIndexed { index, item ->
+                                FilterChip(selected = index == selectedClipIndex,
+                                    onClick = { selectedClipIndex = index; sourcePosition = item.startMs },
+                                    label = { Text("${index + 1}. ${item.name.take(12)}") })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(enabled = selectedClipIndex > 0, onClick = {
+                                val revised = clips.toMutableList().also { list ->
+                                    val item = list.removeAt(selectedClipIndex); list.add(selectedClipIndex - 1, item)
+                                }
+                                selectedClipIndex--; change(settings.copy(footage = null, clips = revised))
+                            }) { Text("← 앞") }
+                            TextButton(enabled = selectedClipIndex < clips.lastIndex, onClick = {
+                                val revised = clips.toMutableList().also { list ->
+                                    val item = list.removeAt(selectedClipIndex); list.add(selectedClipIndex + 1, item)
+                                }
+                                selectedClipIndex++; change(settings.copy(footage = null, clips = revised))
+                            }) { Text("뒤 →") }
+                            TextButton(onClick = {
+                                val revised = clips.filterIndexed { i, _ -> i != selectedClipIndex }
+                                selectedClipIndex = (selectedClipIndex - 1).coerceAtLeast(0)
+                                change(settings.copy(footage = null, clips = revised))
+                            }) { Text("클립 삭제") }
+                        }
                     }
                     if (footage != null) {
                         Text(footage.name)
@@ -281,7 +320,11 @@ internal fun VideoExportDialog(
                         }
                         Row {
                             TextButton(onClick = { stopPreview(); trimming = footage }) { Text("영상 자르기") }
-                            TextButton(onClick = { change(settings.copy(footage = null)) }) { Text("영상 제거") }
+                            TextButton(onClick = {
+                                val revised = clips.filterIndexed { i, _ -> i != selectedClipIndex }
+                                selectedClipIndex = (selectedClipIndex - 1).coerceAtLeast(0)
+                                change(settings.copy(footage = null, clips = revised))
+                            }) { Text("클립 삭제") }
                         }
                         Text("영상 위치")
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -313,7 +356,7 @@ internal fun VideoExportDialog(
                             TextButton(onClick = { change(settings.copy(audioUri = "", audioName = "")) }) { Text("음원 제거") }
                         }
                     }
-                    if (footage?.placement != Placement.ONLY) {
+                    if (clips.isEmpty() || clips.any { it.placement != Placement.ONLY }) {
                         StudioField(if (footage == null) "영상 길이(초)" else "카드 화면 길이(초)",
                             settings.length, { change(settings.copy(length = it)) })
                     }

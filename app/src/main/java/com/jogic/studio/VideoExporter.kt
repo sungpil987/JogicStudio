@@ -33,13 +33,15 @@ internal data class Clip(val startMs: Long, val durationMs: Long) {
 internal fun clip(settings: VideoSettings): Clip {
     val start = if (settings.audioUri.isBlank()) 0.0 else settings.start.replace(',', '.').toDoubleOrNull()
     require(start != null && start in 0.0..86_400.0) { "음원 시작 시간을 확인해줘." }
-    val duration = cardDuration(settings) + (settings.footage?.durationMs ?: 0L)
+    val clips = settings.timelineClips
+    val cardLength = if (clips.isNotEmpty() && clips.all { it.placement == Placement.ONLY }) 0L else cardDuration(settings)
+    val duration = cardLength + clips.sumOf { it.durationMs }
     require(duration in 500..180_000) { "최종 영상 길이는 0.5~180초로 맞춰줘." }
     return Clip((start * 1000).roundToLong(), duration)
 }
 
 private fun cardDuration(settings: VideoSettings): Long {
-    if (settings.footage?.placement == Placement.ONLY) return 0L
+    if (settings.timelineClips.isNotEmpty() && settings.timelineClips.all { it.placement == Placement.ONLY }) return 0L
     val length = settings.length.replace(',', '.').toDoubleOrNull()
     require(length != null && length in 1.0..180.0) { "카드 화면 길이를 1~180초로 입력해줘." }
     return (length * 1000).roundToLong()
@@ -60,7 +62,7 @@ internal fun audioDuration(context: Context, uri: Uri): Long {
 @OptIn(UnstableApi::class)
 internal suspend fun exportVideo(context: Context, project: Project): File {
     val clip = clip(project.video)
-    val footage = project.video.footage
+    val footage = project.video.timelineClips
     val cardLength = cardDuration(project.video)
     val scenes = if (cardLength > 0) videoScenes(project, cardLength) else emptyList()
     val audio = project.video.audioUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
@@ -68,18 +70,18 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
     val output = File(root, "short.mp4")
     var completed = false
     try {
-        val sourceInfo = footage?.let {
-            withContext(Dispatchers.IO) {
-                runCatching { footageInfo(context, Uri.parse(it.uri)) }.getOrElse { cause ->
-                    throw IllegalArgumentException("원본 영상을 읽을 수 없어. 파일을 다시 골라줘.", cause)
+        val sourceInfo = withContext(Dispatchers.IO) {
+            footage.map { clip ->
+                runCatching { footageInfo(context, Uri.parse(clip.uri)) }.getOrElse { cause ->
+                    throw IllegalArgumentException("${clip.name}을 읽을 수 없어. 파일을 다시 골라줘.", cause)
                 }.also { info ->
-                    require(it.startMs >= 0 && it.endMs <= info.durationMs && it.durationMs >= 500L) {
-                        "원본 영상의 시작과 끝 구간을 다시 확인해줘."
+                    require(clip.startMs >= 0 && clip.endMs <= info.durationMs && clip.durationMs >= 500L) {
+                        "${clip.name}의 시작과 끝 구간을 다시 확인해줘."
                     }
                 }
             }
         }
-        val keepOriginalAudio = audio == null && footage != null && !footage.mute && sourceInfo?.hasAudio == true
+        val keepOriginalAudio = audio == null && footage.any { !it.mute } && sourceInfo.any { it.hasAudio }
         val cards = withContext(Dispatchers.IO) {
             if (audio != null) {
                 val duration = runCatching { audioDuration(context, audio) }.getOrElse {
@@ -105,18 +107,19 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
         }
         val visualItems = cards.toMutableList()
         val visualDurations = scenes.map { it.durationMs }.toMutableList()
-        if (footage != null) {
+        var beforeCards = 0
+        footage.forEachIndexed { index, sourceClip ->
             val trim = MediaItem.ClippingConfiguration.Builder()
-                .setStartPositionMs(footage.startMs).setEndPositionMs(footage.endMs).build()
-            val source = MediaItem.Builder().setUri(footage.uri).setClippingConfiguration(trim).build()
-            val layout = if (footage.crop) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                .setStartPositionMs(sourceClip.startMs).setEndPositionMs(sourceClip.endMs).build()
+            val source = MediaItem.Builder().setUri(sourceClip.uri).setClippingConfiguration(trim).build()
+            val layout = if (sourceClip.crop) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 else Presentation.LAYOUT_SCALE_TO_FIT
             val effect = Presentation.createForWidthAndHeight(VIDEO_WIDTH, VIDEO_HEIGHT, layout)
-            val video = EditedMediaItem.Builder(source).setRemoveAudio(!keepOriginalAudio)
+            val video = EditedMediaItem.Builder(source).setRemoveAudio(audio != null || sourceClip.mute || !sourceInfo[index].hasAudio)
                 .setEffects(Effects(emptyList(), listOf(effect))).build()
-            val position = if (footage.placement == Placement.AFTER) visualItems.size else 0
+            val position = if (sourceClip.placement == Placement.BEFORE) beforeCards++ else visualItems.size
             visualItems.add(position, video)
-            visualDurations.add(position, footage.durationMs)
+            visualDurations.add(position, sourceClip.durationMs)
         }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(visualItems).build())
         if (audio != null) {
