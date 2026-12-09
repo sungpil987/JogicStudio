@@ -213,6 +213,17 @@ internal fun VideoExportDialog(
             selectedClipIndex = editingClipIndex
             editingClipIndex = -1
             trimming = null
+        }, onSplit = { left, right ->
+            val revised = clips.toMutableList()
+            if (editingClipIndex in revised.indices) {
+                revised[editingClipIndex] = left
+                revised.add(editingClipIndex + 1, right)
+            }
+            val splitIndex = editingClipIndex
+            change(settings.copy(footage = null, clips = revised))
+            selectedClipIndex = splitIndex
+            editingClipIndex = -1
+            trimming = null
         }, close = { trimming = null })
         return
     }

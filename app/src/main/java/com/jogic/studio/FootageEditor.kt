@@ -43,6 +43,7 @@ internal fun seconds(ms: Long): String = String.format(Locale.US, "%.3f", ms / 1
 internal fun FootageEditor(
     source: Footage,
     onApply: (Footage) -> Unit,
+    onSplit: (Footage, Footage) -> Unit,
     close: () -> Unit
 ) {
     val context = LocalContext.current
@@ -152,6 +153,15 @@ internal fun FootageEditor(
                     StudioField("끝(초)", end, { if (playing || pendingPlayback) seekTo(position); end = it })
                     if (valid && startMs != null && endMs != null) {
                         Text("선택 구간 ${seconds(endMs - startMs)}초", color = Lime)
+                        val canSplit = ready && position - startMs >= 500 && endMs - position >= 500
+                        OutlinedButton(onClick = {
+                            if (startMs != null && endMs != null && canSplit) {
+                                val left = source.copy(startMs = startMs, endMs = position)
+                                val right = source.copy(startMs = position, endMs = endMs,
+                                    name = "${source.name} · 2")
+                                onSplit(left, right)
+                            }
+                        }, enabled = canSplit) { Text("재생 위치에서 분할") }
                         TextButton(onClick = {
                             if (playing || pendingPlayback) seekTo(position)
                             else {
