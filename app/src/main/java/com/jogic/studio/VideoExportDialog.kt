@@ -39,12 +39,14 @@ internal fun VideoExportDialog(
     var renderJob by remember { mutableStateOf<Job?>(null) }
     var output by remember { mutableStateOf<File?>(null) }
     var copying by remember { mutableStateOf(false) }
+    var trimming by remember { mutableStateOf<Footage?>(null) }
+    var checkingVideo by remember { mutableStateOf(false) }
     var checkingAudio by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var stopJob by remember { mutableStateOf<Job?>(null) }
     var duration by remember(settings.audioUri) { mutableStateOf<Long?>(null) }
-    val busy = renderJob != null || copying || checkingAudio
+    val busy = renderJob != null || copying || checkingAudio || checkingVideo
 
     fun stopPreview() {
         stopJob?.cancel()
@@ -100,6 +102,31 @@ internal fun VideoExportDialog(
                     message = "이 음원을 열 수 없어. 다른 오디오 파일을 골라줘."
                 } finally {
                     checkingAudio = false
+                }
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            checkingVideo = true
+            scope.launch {
+                try {
+                    trimming = withContext(Dispatchers.IO) {
+                        val info = footageInfo(context, uri)
+                        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "선택한 영상"
+                        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        Footage(uri.toString(), name, 0, info.durationMs.coerceAtMost(15_000),
+                            settings.footage?.placement ?: Placement.BEFORE)
+                    }
+                    stopPreview()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    message = "이 영상을 열 수 없어. 다른 영상 파일을 골라줘."
+                } finally {
+                    checkingVideo = false
                 }
             }
         }
@@ -165,14 +192,53 @@ internal fun VideoExportDialog(
         }
     }
 
+    val footage = settings.footage
+    val edit = trimming
+    if (edit != null) {
+        FootageEditor(edit, onApply = {
+            change(settings.copy(footage = it))
+            trimming = null
+        }, close = { trimming = null })
+        return
+    }
+
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
         properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy),
         title = { Text("영상 만들기") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("1080 × 1920 · 30fps · MP4", color = Muted)
+                Text("1080 × 1920 · MP4", color = Muted)
                 if (!busy && output == null) {
+                    OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
+                        Text(if (footage == null) "영상 불러오기" else "영상 바꾸기")
+                    }
+                    if (footage != null) {
+                        Text(footage.name)
+                        Text("${seconds(footage.startMs)}초 ~ ${seconds(footage.endMs)}초 · ${seconds(footage.durationMs)}초",
+                            color = Muted)
+                        Row {
+                            TextButton(onClick = { stopPreview(); trimming = footage }) { Text("영상 자르기") }
+                            TextButton(onClick = { change(settings.copy(footage = null)) }) { Text("영상 제거") }
+                        }
+                        Text("영상 위치")
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Placement.entries.forEach { placement ->
+                                FilterChip(selected = footage.placement == placement,
+                                    onClick = { change(settings.copy(footage = footage.copy(placement = placement))) },
+                                    label = { Text(placement.label) })
+                            }
+                        }
+                        EditorSwitch("세로 화면 채우기", footage.crop) {
+                            change(settings.copy(footage = footage.copy(crop = it)))
+                        }
+                        if (settings.audioUri.isBlank()) {
+                            EditorSwitch("원본 영상 소리 끄기", footage.mute) {
+                                change(settings.copy(footage = footage.copy(mute = it)))
+                            }
+                        } else Text("추가한 음원이 원본 영상 소리를 대체해.", color = Muted)
+                        HorizontalDivider()
+                    }
                     OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
                         Text(if (settings.audioUri.isBlank()) "음원 불러오기" else "음원 변경")
                     }
@@ -184,13 +250,15 @@ internal fun VideoExportDialog(
                             TextButton(onClick = ::previewAudio) { Text(if (player == null) "구간 듣기" else "정지") }
                             TextButton(onClick = { change(settings.copy(audioUri = "", audioName = "")) }) { Text("음원 제거") }
                         }
-                    } else Text("음원 없이도 영상으로 저장할 수 있어.", color = Muted)
-                    StudioField("영상 길이(초)", settings.length, { change(settings.copy(length = it)) })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Switch(checked = settings.fades, onCheckedChange = { change(settings.copy(fades = it)) })
-                        Text("화면 전환 페이드")
                     }
+                    if (footage?.placement != Placement.ONLY) {
+                        StudioField(if (footage == null) "영상 길이(초)" else "카드 화면 길이(초)",
+                            settings.length, { change(settings.copy(length = it)) })
+                    }
+                    runCatching { clip(settings).durationMs }.getOrNull()?.let {
+                        Text("최종 영상 ${seconds(it)}초", color = Lime)
+                    }
+                    EditorSwitch("화면 전환 페이드", settings.fades) { change(settings.copy(fades = it)) }
                 }
                 output?.let { file ->
                     key(file) {
@@ -248,10 +316,19 @@ internal fun VideoExportDialog(
             }
         },
         dismissButton = {
-            if (!copying && !checkingAudio) TextButton(onClick = {
+            if (!copying && !checkingAudio && !checkingVideo) TextButton(onClick = {
                 val active = renderJob
                 if (active != null) active.cancel() else close()
             }) { Text(if (renderJob != null) "취소" else "닫기") }
         }
     )
+}
+
+@Composable
+private fun EditorSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Switch(checked = checked, onCheckedChange = onChange)
+        Text(label)
+    }
 }

@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -31,10 +32,17 @@ internal data class Clip(val startMs: Long, val durationMs: Long) {
 
 internal fun clip(settings: VideoSettings): Clip {
     val start = if (settings.audioUri.isBlank()) 0.0 else settings.start.replace(',', '.').toDoubleOrNull()
-    val length = settings.length.replace(',', '.').toDoubleOrNull()
     require(start != null && start in 0.0..86_400.0) { "음원 시작 시간을 확인해줘." }
-    require(length != null && length in 1.0..180.0) { "영상 길이는 1~180초로 입력해줘." }
-    return Clip((start * 1000).roundToLong(), (length * 1000).roundToLong())
+    val duration = cardDuration(settings) + (settings.footage?.durationMs ?: 0L)
+    require(duration in 500..180_000) { "최종 영상 길이는 0.5~180초로 맞춰줘." }
+    return Clip((start * 1000).roundToLong(), duration)
+}
+
+private fun cardDuration(settings: VideoSettings): Long {
+    if (settings.footage?.placement == Placement.ONLY) return 0L
+    val length = settings.length.replace(',', '.').toDoubleOrNull()
+    require(length != null && length in 1.0..180.0) { "카드 화면 길이를 1~180초로 입력해줘." }
+    return (length * 1000).roundToLong()
 }
 
 internal fun audioDuration(context: Context, uri: Uri): Long {
@@ -52,13 +60,27 @@ internal fun audioDuration(context: Context, uri: Uri): Long {
 @OptIn(UnstableApi::class)
 internal suspend fun exportVideo(context: Context, project: Project): File {
     val clip = clip(project.video)
-    val scenes = videoScenes(project, clip.durationMs)
+    val footage = project.video.footage
+    val cardLength = cardDuration(project.video)
+    val scenes = if (cardLength > 0) videoScenes(project, cardLength) else emptyList()
     val audio = project.video.audioUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
     val root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "jogic-video-").toFile()
     val output = File(root, "short.mp4")
     var completed = false
     try {
-        val visualItems = withContext(Dispatchers.IO) {
+        val sourceInfo = footage?.let {
+            withContext(Dispatchers.IO) {
+                runCatching { footageInfo(context, Uri.parse(it.uri)) }.getOrElse { cause ->
+                    throw IllegalArgumentException("원본 영상을 읽을 수 없어. 파일을 다시 골라줘.", cause)
+                }.also { info ->
+                    require(it.startMs >= 0 && it.endMs <= info.durationMs && it.durationMs >= 500L) {
+                        "원본 영상의 시작과 끝 구간을 다시 확인해줘."
+                    }
+                }
+            }
+        }
+        val keepOriginalAudio = audio == null && footage != null && !footage.mute && sourceInfo?.hasAudio == true
+        val cards = withContext(Dispatchers.IO) {
             if (audio != null) {
                 val duration = runCatching { audioDuration(context, audio) }.getOrElse {
                     throw IllegalArgumentException("음원을 읽을 수 없어. 파일을 다시 골라줘.", it)
@@ -81,6 +103,21 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
                 EditedMediaItem.Builder(item).setFrameRate(30).build()
             }
         }
+        val visualItems = cards.toMutableList()
+        val visualDurations = scenes.map { it.durationMs }.toMutableList()
+        if (footage != null) {
+            val trim = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(footage.startMs).setEndPositionMs(footage.endMs).build()
+            val source = MediaItem.Builder().setUri(footage.uri).setClippingConfiguration(trim).build()
+            val layout = if (footage.crop) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                else Presentation.LAYOUT_SCALE_TO_FIT
+            val effect = Presentation.createForWidthAndHeight(VIDEO_WIDTH, VIDEO_HEIGHT, layout)
+            val video = EditedMediaItem.Builder(source).setRemoveAudio(!keepOriginalAudio)
+                .setEffects(Effects(emptyList(), listOf(effect))).build()
+            val position = if (footage.placement == Placement.AFTER) visualItems.size else 0
+            visualItems.add(position, video)
+            visualDurations.add(position, footage.durationMs)
+        }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(visualItems).build())
         if (audio != null) {
             val clipping = MediaItem.ClippingConfiguration.Builder()
@@ -91,7 +128,8 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
             ).build())
         }
         val composition = Composition.Builder(sequences).apply {
-            if (project.video.fades) setEffects(Effects(emptyList(), listOf(sceneFade(scenes))))
+            if (keepOriginalAudio && cards.isNotEmpty()) experimentalSetForceAudioTrack(true)
+            if (project.video.fades) setEffects(Effects(emptyList(), listOf(sceneFade(visualDurations))))
         }.build()
         withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
@@ -119,7 +157,7 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
                 transformer.start(composition, output.absolutePath)
             }
         }
-        withContext(Dispatchers.IO) { verifyVideo(output, clip.durationMs, audio != null) }
+        withContext(Dispatchers.IO) { verifyVideo(output, clip.durationMs, audio != null || keepOriginalAudio) }
         completed = true
         return output
     } finally {
@@ -129,8 +167,8 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
 }
 
 @OptIn(UnstableApi::class)
-private fun sceneFade(scenes: List<VideoScene>): RgbMatrix {
-    val boundaries = scenes.runningFold(0L) { time, scene -> time + scene.durationMs * 1000 }
+private fun sceneFade(durationsMs: List<Long>): RgbMatrix {
+    val boundaries = durationsMs.runningFold(0L) { time, duration -> time + duration * 1000 }
     return RgbMatrix { timestamp, _ ->
         val distance = boundaries.minOf { kotlin.math.abs(timestamp - it) }
         val brightness = (distance / 170_000f).coerceIn(0f, 1f)

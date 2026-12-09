@@ -4,15 +4,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
 }
 
+val sideBySide = providers.gradleProperty("jogicSideBySide").orNull == "true"
+
 android {
     namespace = "com.jogic.studio"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.jogic.studio"
+        applicationId = if (sideBySide) "com.jogic.studio.video" else "com.jogic.studio"
+        manifestPlaceholders["studioLabel"] = if (sideBySide) "JOGIC STUDIO Video" else "JOGIC STUDIO"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     buildFeatures { compose = true }
     compileOptions {

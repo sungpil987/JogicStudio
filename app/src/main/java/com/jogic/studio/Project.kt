@@ -90,16 +90,45 @@ internal data class VideoSettings(
     val audioName: String = "",
     val start: String = "0",
     val length: String = "20",
-    val fades: Boolean = true
+    val fades: Boolean = true,
+    val footage: Footage? = null
 ) {
     fun toJson() = JSONObject().put("audioUri", audioUri).put("audioName", audioName)
-        .put("start", start).put("length", length).put("fades", fades)
+        .put("start", start).put("length", length).put("fades", fades).put("footage", footage?.toJson())
 
     companion object {
         fun fromJson(json: JSONObject?) = if (json == null) VideoSettings() else VideoSettings(
             audioUri = json.optString("audioUri"), audioName = json.optString("audioName"),
             start = json.optString("start", "0"), length = json.optString("length", "20"),
-            fades = json.optBoolean("fades", true)
+            fades = json.optBoolean("fades", true), footage = Footage.fromJson(json.optJSONObject("footage"))
         )
+    }
+}
+
+internal enum class Placement(val label: String) {
+    BEFORE("카드 앞"), AFTER("카드 뒤"), ONLY("영상만")
+}
+
+internal data class Footage(
+    val uri: String,
+    val name: String,
+    val startMs: Long,
+    val endMs: Long,
+    val placement: Placement = Placement.BEFORE,
+    val crop: Boolean = false,
+    val mute: Boolean = false
+) {
+    val durationMs get() = endMs - startMs
+
+    fun toJson() = JSONObject().put("uri", uri).put("name", name)
+        .put("startMs", startMs).put("endMs", endMs).put("placement", placement.name)
+        .put("crop", crop).put("mute", mute)
+
+    companion object {
+        fun fromJson(json: JSONObject?): Footage? = json?.let {
+            Footage(it.getString("uri"), it.optString("name"), it.getLong("startMs"), it.getLong("endMs"),
+                Placement.valueOf(it.optString("placement", Placement.BEFORE.name)),
+                it.optBoolean("crop"), it.optBoolean("mute"))
+        }
     }
 }

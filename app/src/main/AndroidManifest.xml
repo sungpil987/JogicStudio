@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="JOGIC STUDIO" android:theme="@style/StudioTheme"
+    <application android:label="${studioLabel}" android:theme="@style/StudioTheme"
         android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize">
