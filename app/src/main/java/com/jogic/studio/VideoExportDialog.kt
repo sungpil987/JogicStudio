@@ -134,7 +134,12 @@ internal fun VideoExportDialog(
                         name to length
                     }
                     val newLength = if (info.second < 20_000) (info.second / 1000.0).toString() else "20"
-                    change(settings.copy(audioUri = uri.toString(), audioName = info.first, start = "0", length = newLength))
+                    val firstMusicTrack = settings.audioUri.isBlank()
+                    change(settings.copy(
+                        audioUri = uri.toString(), audioName = info.first, start = "0", length = newLength,
+                        musicVolume = if (firstMusicTrack) settings.musicVolume.coerceAtMost(.85f) else settings.musicVolume,
+                        originalVolume = if (firstMusicTrack) settings.originalVolume.coerceAtMost(.25f) else settings.originalVolume
+                    ))
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -517,7 +522,13 @@ internal fun VideoExportDialog(
                                     list[selectedClipIndex] = footage.copy(mute = it)
                                 })
                             }
-                        } else Text("추가한 음원이 원본 영상 소리를 대체해.", color = Muted)
+                        } else {
+                            Text("영상 원본 소리 ${(settings.originalVolume * 100).roundToInt()}%", color = Muted)
+                            Slider(value = settings.originalVolume, onValueChange = {
+                                change(settings.copy(originalVolume = it.coerceIn(0f, 1f)))
+                            }, valueRange = 0f..1f)
+                            Text("원본 영상 소리와 배경음이 함께 출력돼.", color = Muted)
+                        }
                         HorizontalDivider()
                     }
                     OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
@@ -533,6 +544,30 @@ internal fun VideoExportDialog(
                         )
                         duration?.let { Text(String.format(Locale.KOREA, "음원 길이 %.2f초", it / 1000.0), color = Muted) }
                         StudioField("음원 시작(초)", settings.start, { change(settings.copy(start = it)) })
+                        Text("배경음 볼륨 ${ (settings.musicVolume * 100).roundToInt() }%", color = Muted)
+                        Slider(value = settings.musicVolume, onValueChange = {
+                            change(settings.copy(musicVolume = it.coerceIn(0f, 1f)))
+                        }, valueRange = 0f..1f)
+                        EditorSwitch("음원 페이드 인", settings.audioFadeIn) {
+                            change(settings.copy(audioFadeIn = it))
+                        }
+                        if (settings.audioFadeIn) {
+                            Text("페이드 인 ${String.format(Locale.KOREA, "%.1f", settings.audioFadeInMs / 1000.0)}초",
+                                color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Slider(value = settings.audioFadeInMs.toFloat(), onValueChange = {
+                                change(settings.copy(audioFadeInMs = it.roundToLong().coerceIn(250L, 5_000L)))
+                            }, valueRange = 250f..5_000f, steps = 18)
+                        }
+                        EditorSwitch("음원 페이드 아웃", settings.audioFadeOut) {
+                            change(settings.copy(audioFadeOut = it))
+                        }
+                        if (settings.audioFadeOut) {
+                            Text("페이드 아웃 ${String.format(Locale.KOREA, "%.1f", settings.audioFadeOutMs / 1000.0)}초",
+                                color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Slider(value = settings.audioFadeOutMs.toFloat(), onValueChange = {
+                                change(settings.copy(audioFadeOutMs = it.roundToLong().coerceIn(250L, 5_000L)))
+                            }, valueRange = 250f..5_000f, steps = 18)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = ::previewAudio) { Text(if (player == null) "구간 듣기" else "정지") }
                             TextButton(onClick = { change(settings.copy(audioUri = "", audioName = "")) }) { Text("음원 제거") }

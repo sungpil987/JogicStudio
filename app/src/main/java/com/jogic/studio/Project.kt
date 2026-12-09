@@ -90,6 +90,12 @@ internal data class VideoSettings(
     val audioName: String = "",
     val start: String = "0",
     val length: String = "20",
+    val musicVolume: Float = 0.85f,
+    val originalVolume: Float = 1f,
+    val audioFadeIn: Boolean = false,
+    val audioFadeOut: Boolean = false,
+    val audioFadeInMs: Long = 1_000,
+    val audioFadeOutMs: Long = 1_000,
     val fades: Boolean = true,
     val footage: Footage? = null,
     val clips: List<Footage> = emptyList()
@@ -97,13 +103,23 @@ internal data class VideoSettings(
     val timelineClips: List<Footage> get() = clips.ifEmpty { listOfNotNull(footage) }
 
     fun toJson() = JSONObject().put("audioUri", audioUri).put("audioName", audioName)
-        .put("start", start).put("length", length).put("fades", fades)
+        .put("start", start).put("length", length).put("musicVolume", musicVolume)
+        .put("originalVolume", originalVolume).put("audioFadeIn", audioFadeIn)
+        .put("audioFadeOut", audioFadeOut).put("audioFadeInMs", audioFadeInMs)
+        .put("audioFadeOutMs", audioFadeOutMs).put("fades", fades)
         .put("footage", footage?.toJson()).put("clips", JSONArray(timelineClips.map { it.toJson() }))
 
     companion object {
         fun fromJson(json: JSONObject?) = if (json == null) VideoSettings() else VideoSettings(
             audioUri = json.optString("audioUri"), audioName = json.optString("audioName"),
             start = json.optString("start", "0"), length = json.optString("length", "20"),
+            musicVolume = json.optDouble("musicVolume", 1.0).toFloat().coerceIn(0f, 1f),
+            originalVolume = json.optDouble("originalVolume",
+                if (json.optString("audioUri").isNotBlank()) 0.0 else 1.0).toFloat().coerceIn(0f, 1f),
+            audioFadeIn = json.optBoolean("audioFadeIn", false),
+            audioFadeOut = json.optBoolean("audioFadeOut", false),
+            audioFadeInMs = json.optLong("audioFadeInMs", 1_000L).coerceIn(250L, 5_000L),
+            audioFadeOutMs = json.optLong("audioFadeOutMs", 1_000L).coerceIn(250L, 5_000L),
             fades = json.optBoolean("fades", true), footage = Footage.fromJson(json.optJSONObject("footage")),
             clips = json.optJSONArray("clips")?.let { array ->
                 List(array.length()) { Footage.fromJson(array.optJSONObject(it)) }.filterNotNull()

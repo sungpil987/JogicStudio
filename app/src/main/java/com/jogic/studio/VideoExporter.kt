@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.Presentation
@@ -81,7 +82,9 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
                 }
             }
         }
-        val keepOriginalAudio = audio == null && footage.any { !it.mute } && sourceInfo.any { it.hasAudio }
+        val keepOriginalAudio = footage.indices.any {
+            !footage[it].mute && sourceInfo[it].hasAudio && project.video.originalVolume > 0f
+        }
         val cards = withContext(Dispatchers.IO) {
             if (audio != null) {
                 val duration = runCatching { audioDuration(context, audio) }.getOrElse {
@@ -115,8 +118,11 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
             val layout = if (sourceClip.crop) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 else Presentation.LAYOUT_SCALE_TO_FIT
             val effect = Presentation.createForWidthAndHeight(VIDEO_WIDTH, VIDEO_HEIGHT, layout)
-            val video = EditedMediaItem.Builder(source).setRemoveAudio(audio != null || sourceClip.mute || !sourceInfo[index].hasAudio)
-                .setEffects(Effects(emptyList(), listOf(effect))).build()
+            val video = EditedMediaItem.Builder(source)
+                .setRemoveAudio(sourceClip.mute || !sourceInfo[index].hasAudio || project.video.originalVolume <= 0f)
+                .setEffects(Effects(
+                    gainProcessors(project.video.originalVolume, sourceClip.durationMs), listOf(effect)
+                )).build()
             val position = if (sourceClip.placement == Placement.BEFORE) beforeCards++ else visualItems.size
             visualItems.add(position, video)
             visualDurations.add(position, sourceClip.durationMs)
@@ -127,7 +133,11 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
                 .setStartPositionMs(clip.startMs).setEndPositionMs(clip.endMs).build()
             val item = MediaItem.Builder().setUri(audio).setClippingConfiguration(clipping).build()
             sequences.add(EditedMediaItemSequence.Builder(
-                EditedMediaItem.Builder(item).setRemoveVideo(true).build()
+                EditedMediaItem.Builder(item).setRemoveVideo(true).setEffects(Effects(
+                    gainProcessors(project.video.musicVolume, clip.durationMs,
+                        project.video.audioFadeIn, project.video.audioFadeOut,
+                        project.video.audioFadeInMs, project.video.audioFadeOutMs), emptyList()
+                )).build()
             ).build())
         }
         val composition = Composition.Builder(sequences).apply {
@@ -167,6 +177,25 @@ internal suspend fun exportVideo(context: Context, project: Project): File {
         if (!completed) root.deleteRecursively()
         else root.listFiles()?.filter { it != output }?.forEach { it.delete() }
     }
+}
+
+private fun gainProcessors(
+    volume: Float,
+    durationMs: Long,
+    fadeIn: Boolean = false,
+    fadeOut: Boolean = false,
+    fadeInMs: Long = 0,
+    fadeOutMs: Long = 0
+): List<AudioProcessor> {
+    val gain = volume.coerceIn(0f, 1f)
+    if (gain == 1f && !fadeIn && !fadeOut) return emptyList()
+    val fadeLimitMs = if (fadeIn && fadeOut) durationMs / 2 else durationMs
+    return listOf(GainAudioProcessor(
+        volume = gain,
+        durationMs = durationMs,
+        fadeInMs = if (fadeIn) fadeInMs.coerceAtMost(fadeLimitMs) else 0L,
+        fadeOutMs = if (fadeOut) fadeOutMs.coerceAtMost(fadeLimitMs) else 0L
+    ))
 }
 
 @OptIn(UnstableApi::class)
