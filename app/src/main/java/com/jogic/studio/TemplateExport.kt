@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.*
+import androidx.media3.effect.OverlayEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -25,6 +26,7 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
     val output=File(root,"short.mp4")
     var complete=false
     try {
+        if(draft.waveform && draft.cards.any { it.audio.isNotBlank() }) progress("오디오 파형과 템플릿 준비 중…")
         val composition=withContext(Dispatchers.IO) {
             val visual=mutableListOf<EditedMediaItem>()
             val audio=mutableListOf<EditedMediaItem>()
@@ -64,7 +66,12 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
             }
             val seq=mutableListOf(EditedMediaItemSequence.Builder(visual).build())
             if(audio.isNotEmpty()) seq.add(EditedMediaItemSequence.Builder(audio).build())
-            Composition.Builder(seq).build()
+            val builder=Composition.Builder(seq)
+            if(draft.waveform && hasMusic) {
+                val waves=draft.cards.map { WaveAnalyzer.read(context,it) }
+                builder.setEffects(Effects(emptyList(),listOf(OverlayEffect(listOf(AudioWaveOverlay(draft,waves))))))
+            }
+            builder.build()
         }
         progress("1080 × 1920 영상 인코딩 중…")
         withContext(Dispatchers.Main.immediate) {

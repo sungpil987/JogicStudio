@@ -36,12 +36,13 @@ internal data class TemplateDraft(
     val title: String = "", val episode: String = "001",
     val cards: List<TemplateCard> = defaults(style),
     val fade: Boolean = true, val volume: Float = 1f,
-    val typography: Map<TextRole,TextLook> = emptyMap()
+    val typography: Map<TextRole,TextLook> = emptyMap(),
+    val waveform: Boolean = true
 ) {
     val totalMs get() = cards.sumOf { it.durationMs }
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
         .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
-        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography))
+        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform)
     fun validate() {
         require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
@@ -64,7 +65,7 @@ internal data class TemplateDraft(
             return TemplateDraft(j.getString("id"),style,j.optString("title"),j.optString("episode","001"),
                 List(a.length()) { TemplateCard.read(a.getJSONObject(it)) }.ifEmpty { defaults(style) },
                 j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f),
-                readTypography(j.optJSONObject("typography")))
+                readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true))
         }
     }
 }

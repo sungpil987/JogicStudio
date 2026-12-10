@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -118,16 +120,35 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
     },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
 }
 @Composable
-private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450) {
+private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null) {
     val context=LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(draft,index,renderWidth) {
         delay(90)
         bitmap = withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,renderWidth) }.getOrNull() }
     }
+    val card=draft.cards[index]
+    var wave by remember(card.audio,card.startMs,card.durationMs,draft.waveform) { mutableStateOf<WaveSamples?>(null) }
+    LaunchedEffect(card.audio,card.startMs,card.durationMs,draft.waveform) {
+        if(draft.waveform && card.audio.isNotBlank()) {
+            try { wave=withContext(Dispatchers.IO) { WaveAnalyzer.read(context,card) } }
+            catch(e:CancellationException) { throw e }
+            catch(_:Exception) { wave=null }
+        }
+    }
+    val painter=remember(draft.style) { WavePainter(draft.style.accent) }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
+        if(bitmap!=null && draft.waveform && wave!=null) Canvas(Modifier.fillMaxSize()) {
+            val c=drawContext.canvas.nativeCanvas
+            val scale=minOf(size.width/1080f,size.height/1920f)
+            c.save()
+            c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
+            c.scale(scale,scale)
+            painter.draw(c,wave!!,playheadMs ?: minOf(1200L,card.durationMs/2),card,draft.fade,draft.volume)
+            c.restore()
+        }
     }
 }
 private fun templateSeconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
@@ -145,6 +166,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var output by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf("") }
     var playingIndex by remember { mutableIntStateOf(-1) }
+    var playheadMs by remember { mutableLongStateOf(0L) }
     var playbackGeneration by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     val busy=job!=null||importing
@@ -225,9 +247,17 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             try {
                 d.validate()
                 val indices=if(all)d.cards.indices.toList() else listOf(i)
+                if(d.waveform && indices.any { d.cards[it].audio.isNotBlank() }) {
+                    status="오디오 파형 준비 중…"
+                    try {
+                        withContext(Dispatchers.IO) { indices.forEach { WaveAnalyzer.read(ctx,d.cards[it]) } }
+                        status=""
+                    } catch(e:CancellationException) { throw e }
+                    catch(_:Exception) { status="파형을 분석하지 못했어. 음악은 재생할게." }
+                }
                 for(j in indices) {
-                    playingIndex=j
-                    playTemplateCard(ctx,d.cards[j],d.volume,d.fade)
+                    playingIndex=j;playheadMs=0L
+                    playTemplateCard(ctx,d.cards[j],d.volume,d.fade) { ms -> if(generation==playbackGeneration) playheadMs=ms }
                 }
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status=e.message?:"음원 재생에 실패했어." }
@@ -286,7 +316,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         if(showPreview) {
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
             TemplateImage(d,if(playingIndex>=0)playingIndex else i,
-                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { expandedPreview=true },renderWidth=720)
+                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { expandedPreview=true },renderWidth=720,playheadMs=if(playingIndex>=0)playheadMs else null)
         }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
@@ -374,6 +404,13 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 }
             }
             HorizontalDivider()
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("오디오 파형",fontWeight=FontWeight.Bold)
+                    Text("영상 하단에 음악에 맞춰 움직이는 파형 표시",color=Muted,fontSize=12.sp)
+                }
+                Switch(checked=d.waveform,onCheckedChange={change(d.copy(waveform=it))},enabled=!busy)
+            }
             TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
             if(showSettings) {
             OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
@@ -414,7 +451,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                         val height=minOf(maxHeight,maxWidth*(16f/9f))
                         if(height>=48.dp) TemplateImage(d,if(playingIndex>=0)playingIndex else i,
-                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080)
+                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080,playheadMs=if(playingIndex>=0)playheadMs else null)
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         d.cards.forEachIndexed { n,c ->
@@ -559,7 +596,7 @@ private fun FadeSlider(label:String,ms:Long,enabled:Boolean,onChange:(Long)->Uni
     Slider(value=ms.toFloat(),onValueChange={onChange(((it/100).roundToLong()*100).coerceIn(0L,3000L))},
         valueRange=0f..3000f,steps=29,enabled=enabled)
 }
-private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float,fadeEnabled:Boolean) {
+private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float,fadeEnabled:Boolean,onPosition:(Long)->Unit) {
     if(c.audio.isBlank()) { delay(c.durationMs);return }
     val player=MediaPlayer()
     try {
@@ -578,7 +615,9 @@ private suspend fun playTemplateCard(context:android.content.Context,c:TemplateC
         val started=android.os.SystemClock.elapsedRealtime()
         while(true) {
             val position=player.currentPosition.toLong()
-            val gain=envelope.gainAt((position-c.startMs).coerceAtLeast(0L))
+            val local=(position-c.startMs).coerceAtLeast(0L)
+            onPosition(local.coerceAtMost(c.durationMs))
+            val gain=envelope.gainAt(local)
             player.setVolume(gain,gain)
             if(position>=end || (!player.isPlaying && android.os.SystemClock.elapsedRealtime()-started>500)) break
             delay(15)
