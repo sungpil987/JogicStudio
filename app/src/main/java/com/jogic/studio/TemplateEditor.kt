@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -116,12 +119,12 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
     },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
 }
 @Composable
-private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier) {
+private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450) {
     val context=LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(draft,index) {
+    LaunchedEffect(draft,index,renderWidth) {
         delay(90)
-        bitmap = withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,450) }.getOrNull() }
+        bitmap = withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,renderWidth) }.getOrNull() }
     }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
@@ -149,6 +152,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     val playing=playback!=null
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showTrim by rememberSaveable { mutableStateOf(false) }
+    var expandedPreview by rememberSaveable { mutableStateOf(false) }
     val latest by rememberUpdatedState(d)
     fun stop() { playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
     fun change(next:TemplateDraft) {
@@ -263,7 +267,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         }
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
-    val previewHeight=minOf(240.dp,maxHeight*0.30f)
+    val previewHeight=minOf(380.dp,maxHeight*0.48f,(maxWidth-32.dp)*(16f/9f))
     val showPreview=maxHeight>410.dp
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -272,10 +276,12 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("JOGIC ${d.style.name}",fontWeight=FontWeight.Black,fontSize=18.sp)
                 Text("자동 저장 · ${templateSeconds(d.totalMs)}초 / 59초",fontSize=12.sp,color=if(d.totalMs>59000)Color(0xffff6671) else Muted)
             }
+            TextButton(onClick={expandedPreview=true},enabled=!busy) { Text("크게 보기") }
         }
         if(showPreview) {
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-            TemplateImage(d,if(playingIndex>=0)playingIndex else i,Modifier.height(previewHeight).aspectRatio(9f/16))
+            TemplateImage(d,if(playingIndex>=0)playingIndex else i,
+                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { expandedPreview=true },renderWidth=720)
         }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
@@ -382,6 +388,40 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         }
         if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
     }
+    }
+    if(expandedPreview) {
+        Dialog(onDismissRequest={expandedPreview=false},
+            properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)) {
+            Surface(modifier=Modifier.fillMaxSize(),color=Ink) {
+                Column(Modifier.fillMaxSize().padding(horizontal=16.dp,vertical=8.dp),
+                    verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("영상 미리보기",fontSize=20.sp,fontWeight=FontWeight.Black)
+                            Text("9:16 · ${templateSeconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
+                        }
+                        TextButton(onClick={expandedPreview=false}) { Text("닫기") }
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                        val height=minOf(maxHeight,maxWidth*(16f/9f))
+                        TemplateImage(d,if(playingIndex>=0)playingIndex else i,
+                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080)
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        d.cards.forEachIndexed { n,c ->
+                            val label=if(d.style==TemplateStyle.PICKS) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                            FilterChip(selected=(if(playingIndex>=0)playingIndex else i)==n,
+                                onClick={stop();index=n},enabled=!busy,label={Text(label)})
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
+                        Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                    }
+                    if(status.isNotBlank()) Text(status,color=Muted,fontSize=12.sp)
+                }
+            }
+        }
     }
 }
 @Composable
