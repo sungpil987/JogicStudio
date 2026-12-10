@@ -1,6 +1,7 @@
 package com.jogic.studio
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,7 +14,7 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.CanvasOverlay
+import androidx.media3.effect.BitmapOverlay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteOrder
@@ -164,9 +165,19 @@ internal class WavePainter(private val tint:Int) {
 
 /** Composition-wide clock keeps consecutive cards aligned with their trimmed audio. */
 @OptIn(UnstableApi::class)
-internal class AudioWaveOverlay(private val draft:TemplateDraft,private val waves:List<WaveSamples>):CanvasOverlay(true) {
+internal class AudioWaveOverlay(private val draft:TemplateDraft,private val waves:List<WaveSamples>):BitmapOverlay() {
     private val painter=WavePainter(draft.style.accent)
-    override fun onDraw(canvas:Canvas,presentationTimeUs:Long) {
+    // Alternate two buffers: older BitmapOverlay versions may cache by bitmap identity.
+    private val bitmaps by lazy { Array(2) { Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888) } }
+    private val canvases by lazy { Array(2) { Canvas(bitmaps[it]) } }
+    private var slot=0
+    private var lastTime=Long.MIN_VALUE
+    override fun getBitmap(presentationTimeUs:Long):Bitmap {
+        if(presentationTimeUs==lastTime) return bitmaps[slot]
+        slot=1-slot
+        val bitmap=bitmaps[slot]
+        val canvas=canvases[slot]
+        lastTime=presentationTimeUs
         canvas.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR)
         var local=(presentationTimeUs/1000L).coerceAtLeast(0L)
         var index=0
@@ -177,5 +188,6 @@ internal class AudioWaveOverlay(private val draft:TemplateDraft,private val wave
         canvas.scale(canvas.width/1080f,canvas.height/1920f)
         painter.draw(canvas,waves[index],local,draft.cards[index],draft.fade,draft.volume)
         canvas.restore()
+        return bitmap
     }
 }
