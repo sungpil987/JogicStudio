@@ -40,7 +40,13 @@ class MainActivity : ComponentActivity() {
                 primary = Lime, onPrimary = Ink, background = Ink, surface = Ink,
                 onSurface = Color(0xFFF7F7F5), surfaceVariant = Panel, onSurfaceVariant = Muted
             )) {
-                Studio(store)
+                var legacy by rememberSaveable { mutableStateOf(false) }
+                if (legacy) {
+                    BackHandler { legacy = false }
+                    Studio(store)
+                } else {
+                    TemplateStudio { legacy = true }
+                }
             }
         }
     }

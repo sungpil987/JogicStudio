@@ -1,0 +1,362 @@
+package com.jogic.studio
+
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.*
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.roundToLong
+
+@Composable
+internal fun TemplateStudio(openLegacy:()->Unit) {
+    val context=LocalContext.current
+    val store=remember { TemplateStore(context) }
+    var drafts by remember { mutableStateOf(store.load()) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteId by remember { mutableStateOf<String?>(null) }
+    val current=drafts.find { it.id==selected }
+    fun save(d:TemplateDraft) {
+        drafts=listOf(d)+drafts.filterNot { it.id==d.id }
+        store.save(drafts)
+    }
+    Scaffold { padding ->
+        if(current!=null) key(current.id) {
+            TemplateEditor(current,::save,{selected=null},Modifier.padding(padding))
+        } else Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Text("JOGIC.",fontSize=45.sp,fontWeight=FontWeight.Black,letterSpacing=(-2).sp)
+            Text("TEMPLATE STUDIO",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Muted,letterSpacing=2.sp)
+            Text("디자인 하나 고르고 글, 커버, 음악만 바꿔.",color=Muted)
+            TemplateStyle.entries.chunked(2).forEach { row ->
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    row.forEach { style ->
+                        key(style) {
+                            val sample=remember(style) { sampleDraft(style) }
+                            Card(onClick={
+                                val d=TemplateDraft(style=style,title="",episode=(drafts.count { it.style==style }+1).toString().padStart(3,'0'))
+                                save(d);selected=d.id
+                            },modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp)) {
+                                Column(Modifier.padding(9.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                    TemplateImage(sample,0,Modifier.fillMaxWidth().aspectRatio(9f/16))
+                                    Text(style.name,fontWeight=FontWeight.Black,color=Color(style.accent))
+                                    Text(style.label,fontSize=13.sp,fontWeight=FontWeight.Bold)
+                                    Text(style.description,fontSize=11.sp,color=Muted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            Text("내 프로젝트  ·  ${drafts.size}",fontWeight=FontWeight.Bold,fontSize=20.sp)
+            if(drafts.isEmpty()) Text("새 템플릿을 고르면 자동 저장돼.",color=Muted)
+            drafts.forEach { d ->
+                Row(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(10.dp)).padding(10.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.title.ifBlank { "제목 없는 ${d.style.name}" },fontWeight=FontWeight.Bold)
+                        Text("${d.style.name} · ${seconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
+                    }
+                    TextButton(onClick={
+                        val copy=d.copy(id=java.util.UUID.randomUUID().toString(),episode=(drafts.count { it.style==d.style }+1).toString().padStart(3,'0'))
+                        save(copy);selected=copy.id
+                    }) { Text("복제") }
+                    TextButton(onClick={selected=d.id}) { Text("열기") }
+                    TextButton(onClick={deleteId=d.id}) { Text("삭제",color=Muted) }
+                }
+            }
+            OutlinedButton(onClick=openLegacy,modifier=Modifier.fillMaxWidth()) { Text("기존 타임라인 편집기 열기") }
+        }
+    }
+    if(deleteId!=null) AlertDialog(onDismissRequest={deleteId=null},title={Text("프로젝트 삭제?")},
+        text={Text("이 템플릿의 편집 내용만 삭제돼. 원본 음악과 이미지는 그대로야.")},
+        confirmButton={TextButton(onClick={drafts=drafts.filterNot { it.id==deleteId };store.save(drafts);deleteId=null}) { Text("삭제") }},
+        dismissButton={TextButton(onClick={deleteId=null}) { Text("취소") }})
+}
+private fun sampleDraft(style:TemplateStyle):TemplateDraft {
+    val d=TemplateDraft(style=style,title=when(style) {
+        TemplateStyle.PICKS->"BEST BEATS."
+        TemplateStyle.DECODED->"WHITE FERRARI"
+        TemplateStyle.ARCHIVE->"MASK & MUSIC"
+        TemplateStyle.VS->"WHICH ONE?"
+    })
+    return d.copy(cards=d.cards.mapIndexed { i,c -> c.copy(title=when(style) {
+        TemplateStyle.PICKS->"R.I.P."
+        TemplateStyle.DECODED->"WHITE FERRARI"
+        TemplateStyle.ARCHIVE->"MF DOOM"
+        TemplateStyle.VS->if(i==0) "ALBUM A" else "ALBUM B"
+    },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
+}
+@Composable
+private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier) {
+    val context=LocalContext.current
+    val bitmap by produceState<Bitmap?>(null,draft,index) {
+        delay(90)
+        value=withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,450) }.getOrNull() }
+    }
+    Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
+        bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
+            ?: Text("미리보기",color=Muted,fontSize=12.sp)
+    }
+}
+private fun seconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
+
+@Composable
+private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier) {
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val i=index.coerceIn(0,d.cards.lastIndex)
+    val card=d.cards[i]
+    var target by rememberSaveable { mutableIntStateOf(0) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var playback by remember { mutableStateOf<Job?>(null) }
+    var output by remember { mutableStateOf<File?>(null) }
+    var status by remember { mutableStateOf("") }
+    var playingIndex by remember { mutableIntStateOf(-1) }
+    var importing by remember { mutableStateOf(false) }
+    val busy=job!=null||importing
+    val playing=playback!=null
+    val latest by rememberUpdatedState(d)
+    fun stop() { playback?.cancel();playback=null;playingIndex=-1 }
+    fun change(next:TemplateDraft) {
+        stop();output?.parentFile?.deleteRecursively();output=null;status="";update(next)
+    }
+    fun patch(which:Int,c:TemplateCard) {
+        val current=latest
+        if(which in current.cards.indices) change(current.copy(cards=current.cards.mapIndexed { j,old->if(j==which)c else old }))
+    }
+    DisposableEffect(Unit) {
+        onDispose { playback?.cancel();job?.cancel();output?.parentFile?.deleteRecursively() }
+    }
+    BackHandler {
+        if(playing) stop()
+        else if(!busy) close()
+    }
+    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
+        if(uri!=null) try {
+            ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val old=latest.cards[target]
+            patch(target,old.copy(cover=uri.toString()))
+        } catch(e:Exception) { status="이미지를 불러올 수 없어. 다시 골라줘." }
+    }
+    val audioPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
+        if(uri!=null) {
+            importing=true
+            val picked=target
+            scope.launch {
+                try {
+                    val info=withContext(Dispatchers.IO) {
+                        val length=audioDuration(ctx,uri)
+                        val name=ctx.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
+                            ?.use { if(it.moveToFirst())it.getString(0) else null } ?: "선택한 음원"
+                        ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        name to length
+                    }
+                    require(info.second>=1000) { "1초 이상 음원을 골라줘." }
+                    val old=latest.cards[picked]
+                    patch(picked,old.copy(audio=uri.toString(),audioName=info.first,sourceMs=info.second,startMs=0,
+                        durationMs=minOf(old.durationMs,info.second)))
+                } catch(e:CancellationException) { throw e }
+                catch(e:Exception) { status=e.message?:"음원을 읽을 수 없어." }
+                finally { importing=false }
+            }
+        }
+    }
+    val savePicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri->
+        val f=output
+        if(uri!=null&&f!=null) {
+            job=scope.launch {
+                try { withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri,"wt")!!.use { dst->f.inputStream().use { it.copyTo(dst) } }
+                };status="MP4 저장 완료!" }
+                catch(e:CancellationException) { throw e }
+                catch(e:Exception) { status="파일 저장에 실패했어." }
+                finally { job=null }
+            }
+        }
+    }
+    fun preview(all:Boolean) {
+        if(playing) { stop();return }
+        playback=scope.launch {
+            try {
+                d.validate()
+                val indices=if(all)d.cards.indices.toList() else listOf(i)
+                for(j in indices) {
+                    playingIndex=j
+                    playTemplateCard(ctx,d.cards[j],d.volume)
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { status=e.message?:"음원 재생에 실패했어." }
+            finally { playingIndex=-1;playback=null }
+        }
+    }
+    fun export() {
+        stop()
+        job=scope.launch {
+            try {
+                status="템플릿 화면 생성 중…"
+                output?.parentFile?.deleteRecursively();output=null
+                output=exportTemplate(ctx,d) { status=it }
+                status="영상 생성 완료! 이제 저장하면 돼."
+            } catch(e:CancellationException) { status="영상 생성을 취소했어.";throw e }
+            catch(e:Exception) { status=e.message?:"영상 생성에 실패했어." }
+            finally { job=null }
+        }
+    }
+    fun saveGallery() {
+        val f=output?:return
+        val name="JOGIC_${d.style.name}_${d.episode}_${System.currentTimeMillis()}.mp4"
+        if(Build.VERSION.SDK_INT<29) { savePicker.launch(name);return }
+        job=scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val values=ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME,name);put(MediaStore.Video.Media.MIME_TYPE,"video/mp4")
+                        put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/JOGIC");put(MediaStore.Video.Media.IS_PENDING,1)
+                    }
+                    val uri=ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,values)?:error("저장 위치를 만들 수 없어.")
+                    try {
+                        ctx.contentResolver.openOutputStream(uri)!!.use { dst->f.inputStream().use { it.copyTo(dst) } }
+                        values.clear();values.put(MediaStore.Video.Media.IS_PENDING,0)
+                        ctx.contentResolver.update(uri,values,null,null)
+                    } catch(e:Exception) { ctx.contentResolver.delete(uri,null,null);throw e }
+                }
+                status="갤러리 Movies/JOGIC에 저장했어!"
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){status="갤러리 저장 실패. 파일로 저장을 이용해 줘."}
+            finally {job=null}
+        }
+    }
+    Column(modifier.fillMaxSize().padding(horizontal=16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+            TextButton(onClick=close,enabled=!busy&&!playing) { Text("‹ 목록") }
+            Column(Modifier.weight(1f)) {
+                Text("JOGIC ${d.style.name}",fontWeight=FontWeight.Black,fontSize=18.sp)
+                Text("자동 저장 · ${seconds(d.totalMs)}초 / 59초",fontSize=12.sp,color=if(d.totalMs>59000)Color(0xffff6671) else Muted)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                TemplateImage(d,if(playingIndex>=0)playingIndex else i,Modifier.height(340.dp).aspectRatio(9f/16))
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "선택 곡 미리듣기") }
+                Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 미리보기") }
+            }
+            if(status.isNotBlank()) Text(status,color=if(status.contains("실패")||status.contains("초과"))Color(0xffff7777) else Lime,fontSize=13.sp)
+            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("01 / 영상 제목",fontWeight=FontWeight.Bold,color=Muted)
+            OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
+            OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
+            HorizontalDivider()
+            Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                d.cards.forEachIndexed { n,c ->
+                    val label=if(d.style==TemplateStyle.PICKS) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                    FilterChip(selected=i==n,onClick={stop();index=n},enabled=!busy,label={Text(label+" · "+seconds(c.durationMs)+"초")})
+                }
+                if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
+                    AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size},enabled=!busy,label={Text("+ 추가")})
+            }
+            if(d.style!=TemplateStyle.VS&&d.cards.size>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick={
+                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i-1);change(d.copy(cards=cards));index=i-1
+                },enabled=!busy&&i>0) { Text("앞으로") }
+                OutlinedButton(onClick={
+                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i+1);change(d.copy(cards=cards));index=i+1
+                },enabled=!busy&&i<d.cards.lastIndex) { Text("뒤로") }
+                TextButton(onClick={change(d.copy(cards=d.cards.filterIndexed { n,_->n!=i }));index=(i-1).coerceAtLeast(0)},enabled=!busy) { Text("삭제") }
+            }
+            OutlinedTextField(card.title,{patch(i,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("곡 제목 / 앨범 이름")})
+            OutlinedTextField(card.artist,{patch(i,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 연도")})
+            OutlinedTextField(card.detail,{patch(i,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
+            OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
+            OutlinedButton(onClick={stop();target=i;audioPicker.launch(arrayOf("audio/*","video/mp4"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text(if(card.audio.isBlank())"음악 파일 선택" else "음악 파일 변경")}
+            if(card.audio.isNotBlank()) {
+                Text(card.audioName,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                val maxStart=(card.sourceMs-card.durationMs).coerceAtLeast(0L)
+                Text("음원 시작 위치: ${seconds(card.startMs)}초 / ${seconds(card.sourceMs)}초",fontSize=13.sp)
+                Slider(value=card.startMs.toFloat().coerceIn(0f,maxStart.coerceAtLeast(1L).toFloat()),
+                    onValueChange={patch(i,card.copy(startMs=((it/100).roundToLong()*100L).coerceIn(0L,maxStart)))},
+                    valueRange=0f..maxStart.coerceAtLeast(1L).toFloat(),enabled=!busy&&maxStart>0)
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    listOf(-5000L,-100L,100L,5000L).forEach { delta->
+                        OutlinedButton(onClick={patch(i,card.copy(startMs=(card.startMs+delta).coerceIn(0,maxStart)))},enabled=!busy,contentPadding=PaddingValues(8.dp),modifier=Modifier.weight(1f)) {
+                            Text(if(delta>0)"+${seconds(delta)}" else "-${seconds(-delta)}",fontSize=12.sp)
+                        }
+                    }
+                }
+                TextButton(onClick={patch(i,card.copy(audio="",audioName="",sourceMs=0,startMs=0))},enabled=!busy) { Text("음원 제거") }
+            }
+            val remaining=(59000-(d.totalMs-card.durationMs)).coerceAtLeast(1000)
+            val maxLength=minOf(remaining,if(card.audio.isBlank())59000 else (card.sourceMs-card.startMs).coerceAtLeast(1000))
+            Text("카드 재생 길이: ${seconds(card.durationMs)}초",fontWeight=FontWeight.Bold)
+            Slider(value=card.durationMs.toFloat().coerceIn(1000f,maxLength.coerceAtLeast(1001).toFloat()),
+                onValueChange={patch(i,card.copy(durationMs=((it/100).roundToLong()*100).coerceIn(1000,maxLength)))},
+                valueRange=1000f..maxLength.coerceAtLeast(1001).toFloat(),enabled=!busy&&maxLength>1000)
+            HorizontalDivider()
+            Text("03 / 사운드 설정",fontWeight=FontWeight.Bold,color=Muted)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("곡 전환 시 짧은 페이드 인/아웃",Modifier.weight(1f))
+                Switch(checked=d.fade,onCheckedChange={change(d.copy(fade=it))},enabled=!busy)
+            }
+            Text("음량 ${(d.volume*100).toInt()}%")
+            Slider(d.volume,{change(d.copy(volume=it))},enabled=!busy)
+            Spacer(Modifier.height(8.dp))
+        }
+        if(output!=null) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Button(onClick={saveGallery()},enabled=!busy,modifier=Modifier.weight(1f)) { Text("갤러리 저장") }
+                OutlinedButton(onClick={savePicker.launch("JOGIC_${d.style.name}_${d.episode}.mp4")},enabled=!busy,modifier=Modifier.weight(1f)) { Text("파일로 저장") }
+            }
+        } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&d.totalMs<=59000) {
+            Text(if(busy)"처리 중…" else "MP4 만들기 · ${seconds(d.totalMs)}초")
+        }
+        if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
+    }
+}
+private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float) {
+    if(c.audio.isBlank()) { delay(c.durationMs);return }
+    val player=MediaPlayer()
+    try {
+        player.setDataSource(context,Uri.parse(c.audio))
+        player.setVolume(volume,volume)
+        suspendCancellableCoroutine<Unit> { cont->
+            player.setOnErrorListener { _,_,_->if(cont.isActive)cont.resumeWithException(IllegalStateException("음원을 재생할 수 없어."));true }
+            player.setOnPreparedListener { p->p.seekTo(c.startMs,MediaPlayer.SEEK_CLOSEST) }
+            player.setOnSeekCompleteListener { p->if(cont.isActive){p.start();cont.resume(Unit)} }
+            player.prepareAsync()
+        }
+        delay(c.durationMs)
+    } finally { player.release() }
+}

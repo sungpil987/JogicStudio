@@ -1,0 +1,74 @@
+package com.jogic.studio
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+internal enum class TemplateStyle(val label: String, val description: String, val accent: Int) {
+    PICKS("미니멀 매거진", "TOP 3 · 음악 추천", 0xffef4444.toInt()),
+    DECODED("감성 시네마틱", "가사 · 음악 속 이야기", 0xffa9c4d4.toInt()),
+    ARCHIVE("빈티지 매거진", "힙합 역사 · 앨범 소개", 0xffb34835.toInt()),
+    VS("스트리트 대결", "두 곡 · 앨범 비교", 0xffd1fc47.toInt())
+}
+
+internal data class TemplateCard(
+    val title: String = "", val artist: String = "", val detail: String = "",
+    val cover: String = "", val audio: String = "", val audioName: String = "",
+    val sourceMs: Long = 0, val startMs: Long = 0, val durationMs: Long = 15000
+) {
+    fun json() = JSONObject().put("title",title).put("artist",artist).put("detail",detail)
+        .put("cover",cover).put("audio",audio).put("audioName",audioName)
+        .put("sourceMs",sourceMs).put("startMs",startMs).put("durationMs",durationMs)
+    companion object {
+        fun read(j: JSONObject) = TemplateCard(j.optString("title"),j.optString("artist"),
+            j.optString("detail"),j.optString("cover"),j.optString("audio"),j.optString("audioName"),
+            j.optLong("sourceMs"),j.optLong("startMs").coerceAtLeast(0),
+            j.optLong("durationMs",15000).coerceIn(1000,59000))
+    }
+}
+internal data class TemplateDraft(
+    val id: String = UUID.randomUUID().toString(), val style: TemplateStyle,
+    val title: String = "", val episode: String = "001",
+    val cards: List<TemplateCard> = defaults(style),
+    val fade: Boolean = true, val volume: Float = 1f
+) {
+    val totalMs get() = cards.sumOf { it.durationMs }
+    fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
+        .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
+        .put("fade",fade).put("volume",volume.toDouble())
+    fun validate() {
+        require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
+        require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
+        cards.forEachIndexed { i,c ->
+            require(c.durationMs in 1000..59000) { "${i+1}번 카드 길이를 확인해줘." }
+            require(c.audio.isBlank() || c.startMs + c.durationMs <= c.sourceMs) {
+                "${i+1}번 음원 구간이 음악 길이를 초과했어."
+            }
+        }
+    }
+    companion object {
+        fun defaults(style: TemplateStyle): List<TemplateCard> = when(style) {
+            TemplateStyle.PICKS -> List(3) { TemplateCard(durationMs = 18000) }
+            TemplateStyle.VS -> List(2) { TemplateCard(durationMs = 25000) }
+            else -> listOf(TemplateCard(durationMs = 30000))
+        }
+        fun read(j: JSONObject): TemplateDraft {
+            val style = TemplateStyle.valueOf(j.getString("style"))
+            val a = j.optJSONArray("cards") ?: JSONArray()
+            return TemplateDraft(j.getString("id"),style,j.optString("title"),j.optString("episode","001"),
+                List(a.length()) { TemplateCard.read(a.getJSONObject(it)) }.ifEmpty { defaults(style) },
+                j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f))
+        }
+    }
+}
+internal class TemplateStore(context: Context) {
+    private val p = context.getSharedPreferences("jogic-templates",Context.MODE_PRIVATE)
+    fun load(): List<TemplateDraft> = runCatching {
+        val a = JSONArray(p.getString("drafts","[]"))
+        List(a.length()) { TemplateDraft.read(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+    fun save(drafts: List<TemplateDraft>) {
+        p.edit().putString("drafts",JSONArray(drafts.map { it.json() }).toString()).apply()
+    }
+}
