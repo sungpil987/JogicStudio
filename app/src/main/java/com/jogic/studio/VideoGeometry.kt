@@ -12,11 +12,20 @@ internal object VideoGeometry {
     const val HEIGHT = BOTTOM - TOP
     const val MIN_ZOOM = 25
     const val MAX_ZOOM = 400
+    data class Window(val left:Float,val top:Float,val width:Float,val height:Float) {
+        val centerX get()=left+width/2f
+        val centerY get()=top+height/2f
+        val ndcX get()=(centerX-540f)/540f
+        val ndcY get()=(960f-centerY)/960f
+    }
+    val DEFAULT=Window(LEFT,TOP,WIDTH,HEIGHT)
+    fun window(box:LayerBox)=Window(box.left,box.top,box.width,box.height)
+    fun window(draft:TemplateDraft)=if(draft.style==TemplateStyle.VIDEO_CUSTOM) window(draft.custom.box(CustomLayer.VIDEO)) else DEFAULT
     data class Fit(val width:Float,val height:Float)
     // 100% fits the whole source. Above 100%, center-crop at the fixed safe window.
-    fun fit(width:Int,height:Int,percent:Int):Fit {
+    fun fit(width:Int,height:Int,percent:Int,window:Window=DEFAULT):Fit {
         if(width<=0 || height<=0) return Fit(0f,0f)
-        val factor = minOf(WIDTH/width, HEIGHT/height) * percent.coerceIn(MIN_ZOOM,MAX_ZOOM)/100f
+        val factor = minOf(window.width/width, window.height/height) * percent.coerceIn(MIN_ZOOM,MAX_ZOOM)/100f
         return Fit(width*factor,height*factor)
     }
 }

@@ -22,8 +22,10 @@ class CustomLayoutTest {
         assertEquals(original.box(CustomLayer.COVER),moved.box(CustomLayer.COVER))
     }
     @Test fun newTemplatesHaveValidDefaultDurations() {
-        assertEquals(11,TemplateStyle.entries.size)
-        assertEquals(2,TemplateStyle.entries.count { it.isVideo })
+        assertEquals(12,TemplateStyle.entries.size)
+        assertEquals(9,TemplateStyle.entries.count { it.availableForNew })
+        assertEquals(setOf(TemplateStyle.NIGHT,TemplateStyle.TAPE,TemplateStyle.CHART),TemplateStyle.entries.filterNot { it.availableForNew }.toSet())
+        assertEquals(3,TemplateStyle.entries.count { it.isVideo })
         for(style in TemplateStyle.entries.filterNot { it.isVideo }) {
             val draft=TemplateDraft(style=style)
             draft.validate()

@@ -30,9 +30,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 @Composable
-internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier) {
+internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier,previewPositionMs:Long=0L) {
     val context=LocalContext.current
-    var selected by rememberSaveable { mutableStateOf(CustomLayer.TITLE) }
+    val video=draft.style==TemplateStyle.VIDEO_CUSTOM
+    val availableLayers=CustomLayer.entries.filter { if(video) it!=CustomLayer.COVER && it!=CustomLayer.WAVE else it!=CustomLayer.VIDEO }
+    var selected by rememberSaveable { mutableStateOf(if(video)CustomLayer.VIDEO else CustomLayer.TITLE) }
     var colorTarget by rememberSaveable { mutableStateOf("배경") }
     var message by remember { mutableStateOf("") }
     val latestDraft by rememberUpdatedState(draft)
@@ -73,14 +75,14 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
             Column(Modifier.fillMaxSize().padding(horizontal=16.dp,vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("커스텀 디자인",fontSize=20.sp,fontWeight=FontWeight.Black)
+                        Text(if(video)"영상 커스텀 디자인" else "커스텀 디자인",fontSize=20.sp,fontWeight=FontWeight.Black)
                         Text("선택한 요소를 드래그하거나 슬라이더로 조절",fontSize=11.sp,color=Muted)
                     }
                     TextButton(onClick=close) { Text("완료") }
                 }
                 if(showPreview) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                     Box(Modifier.height(previewHeight).aspectRatio(9f/16)) {
-                        TemplateImage(draft,index,Modifier.fillMaxSize(),renderWidth=720)
+                        TemplateImage(draft,index,Modifier.fillMaxSize(),renderWidth=720,playheadMs=previewPositionMs)
                         Canvas(Modifier.fillMaxSize().pointerInput(selected) {
                             var px=0f;var py=0f
                             detectDragGestures(onDragStart={
@@ -107,7 +109,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     verticalArrangement=Arrangement.spacedBy(9.dp)) {
                     Text("01 / 배치할 요소",fontWeight=FontWeight.Bold,color=Muted)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        CustomLayer.entries.forEach { layer ->
+                        availableLayers.forEach { layer ->
                             FilterChip(selected=selected==layer,onClick={selected=layer},label={Text(layer.label+(if(layout.box(layer).visible)"" else " · 숨김"))})
                         }
                     }
@@ -117,7 +119,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     }
                     if(selected==CustomLayer.WAVE && !draft.waveform)
                         Text("메인 편집 화면의 오디오 파형도 켜야 영상에 나타나.",color=Muted,fontSize=12.sp)
-                    if(selected!=CustomLayer.COVER && selected!=CustomLayer.WAVE) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    if(selected!=CustomLayer.COVER && selected!=CustomLayer.WAVE && selected!=CustomLayer.VIDEO) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         Text("가운데 정렬",Modifier.weight(1f))
                         Switch(checked=box.centered,onCheckedChange={changeBox(box.copy(centered=it))})
                     }
@@ -125,6 +127,14 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     PositionSlider("상하 위치",box.y,0,100-box.h) { changeBox(box.copy(y=it)) }
                     PositionSlider("가로 크기",box.w,5,100) { changeBox(box.copy(w=it)) }
                     PositionSlider("세로 크기",box.h,2,100) { changeBox(box.copy(h=it)) }
+                    if(selected==CustomLayer.VIDEO) {
+                        val card=draft.cards[index]
+                        PositionSlider("영상 확대",card.videoSize,VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM) { percent ->
+                            val current=latestDraft
+                            latestUpdate(current.copy(cards=current.cards.mapIndexed { n,c -> if(n==index)c.copy(videoSize=percent) else c }))
+                        }
+                        Text("영상을 배치하고 확대해도 글씨는 위에 표시돼.",color=Muted,fontSize=12.sp)
+                    }
                     when(selected) {
                         CustomLayer.BRAND->OutlinedTextField(layout.brand,{change(layout.copy(brand=it.take(100)))},Modifier.fillMaxWidth(),label={Text("로고 문구")},singleLine=true)
                         CustomLayer.BADGE->OutlinedTextField(layout.badge,{change(layout.copy(badge=it.take(100)))},Modifier.fillMaxWidth(),label={Text("포인트 문구")},singleLine=true)
@@ -136,7 +146,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     HorizontalDivider()
                     Text("02 / 배경과 색상",fontWeight=FontWeight.Bold,color=Muted)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        listOf("배경","글씨","포인트","파형").forEach { name ->
+                        (if(video)listOf("배경","글씨","포인트") else listOf("배경","글씨","포인트","파형")).forEach { name ->
                             FilterChip(selected=colorTarget==name,onClick={colorTarget=name},label={Text(name)})
                         }
                     }

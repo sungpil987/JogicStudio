@@ -37,7 +37,7 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                 val overlay=renderTemplate(context,draft,0,videoOverlay=true)
                 videoOverlay=overlay
                 val item=EditedMediaItem.Builder(MediaItem.fromUri(card.video))
-                    .setEffects(Effects(emptyList(),listOf(CenterVideoTransformation(card.videoSize),
+                    .setEffects(Effects(emptyList(),listOf(CenterVideoTransformation(card.videoSize,VideoGeometry.window(draft)),
                         OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlay))))))
                     .build()
                 return@withContext Composition.Builder(listOf(EditedMediaItemSequence.Builder(listOf(item)).build())).build()

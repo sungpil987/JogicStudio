@@ -35,6 +35,22 @@ class VideoGeometryTest {
             assertEquals(w.toFloat()/h,zoom.width/zoom.height,0.001f)
         }
     }
+    @Test fun customVideoUsesMovableViewportAndSameAspectRatio() {
+        val box=LayerBox(10,20,50,25)
+        val window=VideoGeometry.window(box)
+        assertEquals(108f,window.left,0.01f)
+        assertEquals(384f,window.top,0.01f)
+        assertEquals(540f,window.width,0.01f)
+        assertEquals(480f,window.height,0.01f)
+        assertEquals(-.3f,window.ndcX,0.01f)
+        assertEquals(.35f,window.ndcY,0.01f)
+        val fit=VideoGeometry.fit(1920,1080,100,window)
+        assertEquals(540f,fit.width,0.01f)
+        assertEquals(1920f/1080f,fit.width/fit.height,0.001f)
+        val draft=TemplateDraft(style=TemplateStyle.VIDEO_CUSTOM,custom=CustomLayout().withBox(CustomLayer.VIDEO,box))
+        assertEquals(window,VideoGeometry.window(draft))
+        assertEquals(VideoGeometry.DEFAULT,VideoGeometry.window(draft.copy(style=TemplateStyle.VIDEO)))
+    }
     @Test fun videoRegionCenteredAndSeparatedFromText() {
         assertEquals(540f,(VideoGeometry.LEFT+VideoGeometry.RIGHT)/2,0.001f)
         assertEquals(960f,(VideoGeometry.TOP+VideoGeometry.BOTTOM)/2,0.001f)

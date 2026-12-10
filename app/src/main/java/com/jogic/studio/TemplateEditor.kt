@@ -62,7 +62,7 @@ internal fun TemplateStudio() {
             Text("음악 또는 동영상 디자인을 고르고 글과 미디어를 바꿔.",color=Muted)
             listOf(false,true).forEach { video ->
             Text(if(video) "동영상 디자인" else "음원 디자인",fontWeight=FontWeight.Bold,fontSize=20.sp)
-            TemplateStyle.entries.filter { it.isVideo==video }.chunked(2).forEach { row ->
+            TemplateStyle.entries.filter { it.availableForNew && it.isVideo==video }.chunked(2).forEach { row ->
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     row.forEach { style ->
                         key(style) {
@@ -122,6 +122,7 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
         TemplateStyle.CUSTOM->"YOUR DESIGN"
         TemplateStyle.VIDEO->"ON SCREEN"
         TemplateStyle.VIDEO_CINEMA->"MUSIC IN FRAME"
+        TemplateStyle.VIDEO_CUSTOM->"YOUR VIDEO"
     })
     return d.copy(cards=d.cards.mapIndexed { i,c -> c.copy(title=when(style) {
         TemplateStyle.PICKS->"R.I.P."
@@ -133,18 +134,19 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
         TemplateStyle.TAPE->"UNDERRATED"
         TemplateStyle.CHART->"TRACK ${i+1}"
         TemplateStyle.CUSTOM->"TRACK NAME"
-        TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA->"VIDEO TITLE"
+        TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA,TemplateStyle.VIDEO_CUSTOM->"VIDEO TITLE"
     },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
 }
 @Composable
 internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,videoStartMs:Long=0L,videoGeneration:Int=0,onVideoPosition:(Long)->Unit={},onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
     val context=LocalContext.current
+    val card=draft.cards[index]
+    val customVideo=draft.style==TemplateStyle.VIDEO_CUSTOM && card.video.isNotBlank()
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(draft,index,renderWidth) {
         delay(90)
-        bitmap = withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,renderWidth) }.getOrNull() }
+        bitmap = withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,renderWidth,videoOverlay=customVideo) }.getOrNull() }
     }
-    val card=draft.cards[index]
     var wave by remember(card.audio,card.startMs,card.durationMs,draft.waveform) { mutableStateOf<WaveSamples?>(null) }
     LaunchedEffect(card.audio,card.startMs,card.durationMs,draft.waveform) {
         if(draft.waveform && card.audio.isNotBlank()) {
@@ -162,9 +164,10 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
     val vinylPainter=remember(draft.vinylSleeve) { VinylDiscPainter(draft.vinylSleeve) }
     val painter=remember(draft.style,draft.custom) { WavePainter(draft) }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
+        if(customVideo) VideoClipPreview(card,VideoGeometry.window(draft),videoPlaying,playheadMs ?: 0L,videoStartMs,videoGeneration,onVideoPosition,onVideoDone,onVideoError)
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
-        if(draft.style.isVideo) VideoClipPreview(card,videoPlaying,playheadMs ?: 0L,videoStartMs,videoGeneration,onVideoPosition,onVideoDone,onVideoError)
+        if(draft.style.isVideo && !customVideo) VideoClipPreview(card,VideoGeometry.window(draft),videoPlaying,playheadMs ?: 0L,videoStartMs,videoGeneration,onVideoPosition,onVideoDone,onVideoError)
         if(bitmap!=null && (disc!=null || (draft.waveform && wave!=null))) Canvas(Modifier.fillMaxSize()) {
             val c=drawContext.canvas.nativeCanvas
             val scale=minOf(size.width/1080f,size.height/1920f)
@@ -435,7 +438,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("01 / 영상 제목",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=Muted)
                 OutlinedButton(onClick={stop();showTypography=true},enabled=!busy) { Text("글씨 · 폰트 설정") }
             }
-            if(d.style==TemplateStyle.CUSTOM) Button(onClick={stop();showCustom=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+            if(d.style.isCustom) Button(onClick={stop();showCustom=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                 Text("커스텀 디자인 편집 · 배치 / 색상")
             }
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
@@ -452,12 +455,12 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     Text(card.videoName,fontWeight=FontWeight.Bold,maxLines=2)
                     Text("${card.videoWidth} × ${card.videoHeight} · ${templateSeconds(card.durationMs)}초 · ${if(card.videoHasAudio) "원본 소리 유지" else "무음 영상"}",fontSize=12.sp,color=Muted)
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        Text("중앙 영상 크기",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                        Text(if(d.style.isCustom)"동영상 확대·축소" else "중앙 영상 크기",Modifier.weight(1f),fontWeight=FontWeight.Bold)
                         Text("${card.videoSize}%",color=Lime,fontWeight=FontWeight.Bold)
                     }
                     Slider(value=card.videoSize.toFloat(),onValueChange={patch(0,latest.cards[0].copy(videoSize=it.roundToLong().toInt().coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM)))},
                         valueRange=VideoGeometry.MIN_ZOOM.toFloat()..VideoGeometry.MAX_ZOOM.toFloat(),enabled=!busy)
-                    Text("100%는 원본 전체 맞춤 · 그 이상은 중앙 확대 및 잘림 · 글씨는 보호돼",color=Muted,fontSize=12.sp)
+                    Text(if(d.style.isCustom)"100%는 지정한 영상 영역 맞춤 · 확대하면 영역 밖은 잘려" else "100%는 원본 전체 맞춤 · 그 이상은 중앙 확대 및 잘림 · 글씨는 보호돼",color=Muted,fontSize=12.sp)
                     TextButton(onClick={patch(0,card.copy(videoSize=100))},enabled=!busy) { Text("기본 크기로") }
                 } else Text("1초~3분 영상 지원. 원본 전체와 소리를 그대로 사용해.",color=Muted,fontSize=12.sp)
             } else {
@@ -587,7 +590,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         TypographyScreen(d,i,{change(it)},{showTypography=false},modifier)
     }
     if(showCustom) {
-        CustomLayoutScreen(d,i,{change(it)},{showCustom=false},modifier)
+        CustomLayoutScreen(d,i,{change(it)},{showCustom=false},modifier,playheadMs)
     }
     if(expandedPreview) {
         Surface(modifier=modifier.fillMaxSize(),color=Ink) {
@@ -678,7 +681,7 @@ private fun TypographyScreen(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
             }
         }
     }
-    val availableRoles=if(d.style.isVideo) TextRole.entries.filter { it!=TextRole.ACCENT } else if(d.style==TemplateStyle.DECODED) TextRole.entries.filter { it!=TextRole.ACCENT && it!=TextRole.META } else TextRole.entries
+    val availableRoles=if(d.style.isVideo && !d.style.isCustom) TextRole.entries.filter { it!=TextRole.ACCENT } else if(d.style==TemplateStyle.DECODED) TextRole.entries.filter { it!=TextRole.ACCENT && it!=TextRole.META } else TextRole.entries
     val look=d.typography[role] ?: TextLook()
     var hex by remember(role,look.color) { mutableStateOf(look.color?.let { String.format(java.util.Locale.US,"%06X",it and 0xffffff) } ?: "") }
     val parsed=hex.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }

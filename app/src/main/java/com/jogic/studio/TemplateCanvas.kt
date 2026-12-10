@@ -277,12 +277,25 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 line(65f,1755f,840f,tint,5f)
                 text("RANKED BY JOGIC",65f,1772f,840,32f,tint,face=heavy,role=TextRole.META,maxHeight=53)
             }
-            TemplateStyle.CUSTOM -> {
+            TemplateStyle.CUSTOM, TemplateStyle.VIDEO_CUSTOM -> {
                 val l=d.custom
                 c.drawColor(l.background)
                 if(l.backgroundImage.isNotBlank()) cover(l.backgroundImage,0f,0f,1080f,1920f,l.accent)
-                val coverBox=l.box(CustomLayer.COVER)
-                if(coverBox.visible) cover(a.cover,coverBox.left,coverBox.top,coverBox.width,coverBox.height,l.accent)
+                if(d.style.isVideo) {
+                    val b=l.box(CustomLayer.VIDEO)
+                    if(b.visible) {
+                        if(videoOverlay) {
+                            val clear=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
+                            c.drawRect(b.left,b.top,b.left+b.width,b.top+b.height,clear)
+                        } else {
+                            rect(b.left,b.top,b.width,b.height,Color.BLACK)
+                            if(a.video.isBlank()) text("VIDEO CLIP",b.left,b.top+b.height*.45f,b.width.toInt(),35f,gray,center=true,maxHeight=(b.height*.45f).toInt())
+                        }
+                    }
+                } else {
+                    val coverBox=l.box(CustomLayer.COVER)
+                    if(coverBox.visible) cover(a.cover,coverBox.left,coverBox.top,coverBox.width,coverBox.height,l.accent)
+                }
                 fun layer(type:CustomLayer,value:String,role:TextRole,size:Float,color:Int,lines:Int=1,face:Typeface=heavy) {
                     val b=l.box(type)
                     if(b.visible) text(value,b.left,b.top,b.width.toInt(),size,color,lines,face,b.centered,role,b.height.toInt())

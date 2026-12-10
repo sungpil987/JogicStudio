@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** All layer coordinates are percentages of the 9:16 video, not screen pixels. */
 internal enum class CustomLayer(val label:String) {
     BRAND("로고"), TITLE("메인 제목"), COVER("앨범 커버"), TRACK("곡 이름"),
-    ARTIST("아티스트"), DETAIL("설명·가사"), BADGE("포인트 문구"), META("하단 문구"), WAVE("오디오 파형")
+    ARTIST("아티스트"), DETAIL("설명·가사"), BADGE("포인트 문구"), META("하단 문구"), WAVE("오디오 파형"), VIDEO("동영상")
 }
 
 internal data class LayerBox(val x:Int,val y:Int,val w:Int,val h:Int,val visible:Boolean=true,val centered:Boolean=false) {
@@ -35,6 +35,7 @@ internal fun defaultLayer(layer:CustomLayer)=when(layer) {
     CustomLayer.BADGE->LayerBox(72,6,18,4,false,true)
     CustomLayer.META->LayerBox(6,92,82,3)
     CustomLayer.WAVE->LayerBox(6,96,78,4)
+    CustomLayer.VIDEO->LayerBox(6,27,88,46)
 }
 internal data class CustomLayout(
     val background:Int=0xff171717.toInt(),

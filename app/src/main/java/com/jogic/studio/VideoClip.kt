@@ -14,6 +14,8 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,18 +55,19 @@ internal fun videoInfo(context:Context,uri:Uri):VideoInfo {
 
 /** Zoom around the center; the opaque template overlay masks all pixels outside the safe window. */
 @OptIn(UnstableApi::class)
-internal class CenterVideoTransformation(private val percent:Int):MatrixTransformation {
+internal class CenterVideoTransformation(private val percent:Int,private val window:VideoGeometry.Window=VideoGeometry.DEFAULT):MatrixTransformation {
     private val matrix=Matrix()
     override fun configure(inputWidth:Int,inputHeight:Int):Size {
-        val fit=VideoGeometry.fit(inputWidth,inputHeight,percent)
+        val fit=VideoGeometry.fit(inputWidth,inputHeight,percent,window)
         matrix.setScale(fit.width/1080f,fit.height/1920f)
+        matrix.postTranslate(window.ndcX,window.ndcY)
         return Size(1080,1920)
     }
     override fun getMatrix(presentationTimeUs:Long):Matrix = matrix
 }
 
 @Composable
-internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,positionMs:Long,startMs:Long,generation:Int,onPosition:(Long)->Unit,onDone:()->Unit,onError:()->Unit) {
+internal fun VideoClipPreview(card:TemplateCard,window:VideoGeometry.Window,playing:Boolean,positionMs:Long,startMs:Long,generation:Int,onPosition:(Long)->Unit,onDone:()->Unit,onError:()->Unit) {
     if(card.video.isBlank() || card.videoWidth<=0 || card.videoHeight<=0) return
     val context=LocalContext.current
     val position by rememberUpdatedState(onPosition)
@@ -91,14 +94,15 @@ internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,positionMs:Long,
     }
     BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
         val frameWidth=minOf(maxWidth,maxHeight*(9f/16f))
-        val fit=VideoGeometry.fit(card.videoWidth,card.videoHeight,card.videoSize)
-        val viewport=Modifier.size(frameWidth*(VideoGeometry.WIDTH/1080f),frameWidth*(VideoGeometry.HEIGHT/1080f)).clipToBounds()
+        val fit=VideoGeometry.fit(card.videoWidth,card.videoHeight,card.videoSize,window)
+        val viewport=Modifier.offset(x=frameWidth*((window.centerX-540f)/1080f),y=frameWidth*((window.centerY-960f)/1080f))
+            .size(frameWidth*(window.width/1080f),frameWidth*(window.height/1080f)).clipToBounds().background(Color.Black)
         // Both the still and live video use the same center-crop viewport.
         Box(viewport,contentAlignment=Alignment.Center) {
             poster?.let { bitmap ->
                 Canvas(Modifier.fillMaxSize()) {
-                    val w=(size.width*fit.width/VideoGeometry.WIDTH).roundToInt().coerceAtLeast(1)
-                    val h=(size.height*fit.height/VideoGeometry.HEIGHT).roundToInt().coerceAtLeast(1)
+                    val w=(size.width*fit.width/window.width).roundToInt().coerceAtLeast(1)
+                    val h=(size.height*fit.height/window.height).roundToInt().coerceAtLeast(1)
                     clipRect {
                         drawImage(bitmap.asImageBitmap(),dstOffset=IntOffset(((size.width-w)/2f).roundToInt(),((size.height-h)/2f).roundToInt()),
                             dstSize=IntSize(w,h))
@@ -107,10 +111,10 @@ internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,positionMs:Long,
             }
             if(playing) key(card.video,generation) {
                 AndroidView(factory={ ctx ->
-                    CroppedVideoView(ctx,Uri.parse(card.video),fit.width/VideoGeometry.WIDTH,fit.height/VideoGeometry.HEIGHT,
+                    CroppedVideoView(ctx,Uri.parse(card.video),fit.width/window.width,fit.height/window.height,
                         startMs,{ position(it) },{ done() },{ error() })
                 },modifier=Modifier.fillMaxSize(),update={ view ->
-                    view.setZoom(fit.width/VideoGeometry.WIDTH,fit.height/VideoGeometry.HEIGHT)
+                    view.setZoom(fit.width/window.width,fit.height/window.height)
                 },onReset=null,onRelease={ it.releaseVideo() })
             }
         }
