@@ -118,9 +118,10 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
 @Composable
 private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier) {
     val context=LocalContext.current
-    val bitmap by produceState<Bitmap?>(null,draft,index) {
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(draft,index) {
         delay(90)
-        value=withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,450) }.getOrNull() }
+        bitmap = withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,index,450) }.getOrNull() }
     }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
