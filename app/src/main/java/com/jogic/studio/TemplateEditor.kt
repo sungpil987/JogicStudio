@@ -435,6 +435,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
 @Composable
 private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit) {
     var role by rememberSaveable { mutableStateOf(TextRole.TITLE) }
+    val availableRoles=if(d.style==TemplateStyle.DECODED) TextRole.entries.filter { it!=TextRole.ACCENT && it!=TextRole.META } else TextRole.entries
     val look=d.typography[role] ?: TextLook()
     var hex by remember(role,look.color) { mutableStateOf(look.color?.let { String.format(java.util.Locale.US,"%06X",it and 0xffffff) } ?: "") }
     val parsed=hex.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }
@@ -450,17 +451,18 @@ private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
         Surface(Modifier.fillMaxSize(),color=Ink) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val previewHeight=minOf(300.dp,maxHeight*0.40f,(maxWidth-32.dp)*(16f/9f))
+                val showPreview=maxHeight>400.dp
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         Text("글씨 설정",Modifier.weight(1f),fontSize=21.sp,fontWeight=FontWeight.Black)
                         TextButton(onClick=close) { Text("완료") }
                     }
-                    if(maxHeight>400.dp) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                    if(showPreview) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                         TemplateImage(d,index,Modifier.height(previewHeight).aspectRatio(9f/16),renderWidth=720)
                     }
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         Text("꾸밀 글씨 선택",fontWeight=FontWeight.Bold)
-                        TextRole.entries.chunked(3).forEach { group ->
+                        availableRoles.chunked(3).forEach { group ->
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                 group.forEach { r -> FilterChip(selected=role==r,onClick={role=r},label={Text(r.label,fontSize=12.sp)}) }
                             }
