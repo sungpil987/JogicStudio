@@ -58,12 +58,15 @@ internal data class TemplateDraft(
     val waveform: Boolean = true,
     val custom: CustomLayout = CustomLayout(),
     val vinylSleeve:Boolean = true,
-    val vinylArt:VinylArt = VinylArt.LABEL
+    val vinylArt:VinylArt = VinylArt.LABEL,
+    val waveColor:Int? = null
 ) {
     val totalMs get() = cards.sumOf { it.durationMs }
+    val resolvedWaveColor get()=if(style==TemplateStyle.CUSTOM) custom.waveColor else waveColor ?: defaultWaveColor(style)
+
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
         .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
-        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name)
+        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name).put("waveColor",waveColor)
     fun validate() {
         if(style.isVideo) {
             require(cards.size==1) { "영상 디자인은 동영상 한 개를 넣어줘." }
@@ -94,7 +97,8 @@ internal data class TemplateDraft(
                 List(a.length()) { TemplateCard.read(a.getJSONObject(it)) }.ifEmpty { defaults(style) },
                 j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f),
                 readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true),CustomLayout.read(j.optJSONObject("custom")),
-                j.optBoolean("vinylSleeve",true),runCatching { VinylArt.valueOf(j.optString("vinylArt","LABEL")) }.getOrDefault(VinylArt.LABEL))
+                j.optBoolean("vinylSleeve",true),runCatching { VinylArt.valueOf(j.optString("vinylArt","LABEL")) }.getOrDefault(VinylArt.LABEL),
+                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null)
         }
     }
 }

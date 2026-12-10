@@ -203,8 +203,8 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 text("SIDE A  /  ${(i+1).toString().padStart(2,'0')}",65f,1240f,840,34f,dark,face=heavy,role=TextRole.ACCENT,maxHeight=65)
                 text(a.title.ifBlank { "ALBUM TITLE" },65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)
                 text(a.artist,65f,1485f,840,43f,dark,face=heavy,role=TextRole.ARTIST,maxHeight=75)
-                text(a.detail,65f,1575f,840,40f,dark,3,role=TextRole.DETAIL,maxHeight=150)
-                line(65f,1735f,840f,dark,3f)
+                text(a.detail,65f,1575f,840,40f,dark,3,role=TextRole.DETAIL,maxHeight=if(d.waveform && a.audio.isNotBlank())VinylWaveLayout.DETAIL_MAX_HEIGHT else 150)
+                line(65f,VinylWaveLayout.BASELINE,840f,dark,3f)
                 text("COLLECTION  /  ${d.episode}",65f,1754f,840,30f,dark,face=heavy,role=TextRole.META,maxHeight=65)
             }
             TemplateStyle.NIGHT -> {

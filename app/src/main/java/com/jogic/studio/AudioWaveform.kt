@@ -132,7 +132,8 @@ internal object WaveAnalyzer {
 /** The same 1080x1920-coordinate drawing used in preview and in the exported video. */
 internal class WavePainter(draft:TemplateDraft) {
     private val layout=if(draft.style==TemplateStyle.CUSTOM) draft.custom.box(CustomLayer.WAVE) else null
-    private val tint=if(draft.style==TemplateStyle.CUSTOM) draft.custom.waveColor else draft.style.accent
+    private val tint=draft.resolvedWaveColor
+    private val vinyl=draft.style==TemplateStyle.VINYL
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     fun draw(canvas:Canvas,samples:WaveSamples,localMs:Long,card:TemplateCard,fade:Boolean,volume:Float) {
         if(card.audio.isBlank() || layout?.visible==false) return
@@ -141,18 +142,21 @@ internal class WavePainter(draft:TemplateDraft) {
         val x0=layout?.left ?: 65f
         val width=layout?.width ?: 840f
         val center=layout?.let { it.top+it.height/2f } ?: 1865f
-        val maxHeight=layout?.height ?: 80f
+        val maxHeight=if(vinyl) VinylWaveLayout.maxHeight(card.detail.isNotBlank()) else layout?.height ?: 80f
         val step=width/bars
-        val gap=(step*0.34f).coerceAtMost(6f)
+        val gap=(step*(if(vinyl)0.18f else 0.34f)).coerceAtMost(6f)
         paint.color=tint
         for(i in 0 until bars) {
             // Bass in the center, treble toward both edges. Each bar stays anchored.
             val band=if(i<SPECTRUM_BANDS) SPECTRUM_BANDS-1-i else i-SPECTRUM_BANDS
             val level=samples.at(localMs,band)*gain
-            val h=4f+level*(maxHeight-4f).coerceAtLeast(0f)
+            val minimum=if(vinyl)6f else 4f
+            val h=minimum+(if(vinyl)(level*1.2f).coerceIn(0f,1f) else level)*(maxHeight-minimum).coerceAtLeast(0f)
             paint.alpha=255
             val x=x0+i*step+gap/2f
-            canvas.drawRoundRect(x,center-h/2f,x+step-gap,center+h/2f,minOf(4f,step/3f),minOf(4f,step/3f),paint)
+            val bottom=if(vinyl)VinylWaveLayout.BASELINE else center+h/2f
+            val top=bottom-h
+            canvas.drawRoundRect(x,top,x+step-gap,bottom,minOf(4f,step/3f),minOf(4f,step/3f),paint)
         }
     }
 }

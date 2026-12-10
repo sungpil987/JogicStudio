@@ -163,7 +163,7 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
         }
     }
     val vinylPainter=remember(draft.vinylSleeve) { VinylDiscPainter(draft.vinylSleeve) }
-    val painter=remember(draft.style,draft.custom) { WavePainter(draft) }
+    val painter=remember(draft.style,draft.custom,draft.waveColor) { WavePainter(draft) }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         if(customVideo) VideoClipPreview(card,VideoGeometry.window(draft),videoPlaying,playheadMs ?: 0L,videoStartMs,videoGeneration,onVideoPosition,onVideoDone,onVideoError)
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
@@ -566,10 +566,16 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("오디오 파형",fontWeight=FontWeight.Bold)
-                    Text("영상 하단에 음악에 맞춰 움직이는 파형 표시",color=Muted,fontSize=12.sp)
+                    Text(if(d.style==TemplateStyle.VINYL) "COLLECTION 위 구분선에 파형 표시" else "영상 하단에 음악에 맞춰 움직이는 파형 표시",color=Muted,fontSize=12.sp)
                 }
                 Switch(checked=d.waveform,onCheckedChange={change(d.copy(waveform=it))},enabled=!busy)
             }
+            if(d.waveform) WaveColorPicker(d.resolvedWaveColor,!busy,
+                onColor={ color ->
+                    change(if(d.style==TemplateStyle.CUSTOM) d.copy(custom=d.custom.copy(waveColor=color)) else d.copy(waveColor=color))
+                },onReset={
+                    change(if(d.style==TemplateStyle.CUSTOM) d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))
+                })
             TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
             if(showSettings) {
             OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
@@ -799,6 +805,31 @@ private fun TypographyScreen(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
                     }
                 }
             }
+    }
+}
+@Composable
+private fun WaveColorPicker(color:Int,enabled:Boolean,onColor:(Int)->Unit,onReset:()->Unit) {
+    val palette=listOf(0xff30241e,0xff111111,0xffffffff,0xffb94b16,0xffef4444,0xffd4ff4a,
+        0xff22c55e,0xff3b82f6,0xffa855f7,0xffec4899).map { it.toInt() }
+    var hex by remember(color) { mutableStateOf(String.format(java.util.Locale.US,"%06X",color and 0xffffff)) }
+    val parsed=hex.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }
+        ?.toLongOrNull(16)?.let { (it or 0xff000000L).toInt() }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("파형 색상",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+        TextButton(onClick=onReset,enabled=enabled) { Text("기본 색상") }
+    }
+    palette.chunked(5).forEach { colors ->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+            colors.forEach { swatch ->
+                Box(Modifier.size(40.dp).background(Color(swatch),RoundedCornerShape(8.dp))
+                    .border(if(swatch==color)3.dp else 1.dp,if(swatch==color)Lime else Muted,RoundedCornerShape(8.dp))
+                    .clickable(enabled=enabled) { onColor(swatch) })
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(hex,{hex=it.take(7)},Modifier.weight(1f),label={Text("파형 HEX 색상")},singleLine=true,enabled=enabled)
+        Button(onClick={parsed?.let(onColor)},enabled=enabled&&parsed!=null) { Text("적용") }
     }
 }
 @Composable
