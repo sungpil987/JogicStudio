@@ -59,8 +59,10 @@ internal fun TemplateStudio() {
             .padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Text("JOGIC.",fontSize=45.sp,fontWeight=FontWeight.Black,letterSpacing=(-2).sp)
             Text("TEMPLATE STUDIO",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Muted,letterSpacing=2.sp)
-            Text("디자인 하나 고르고 글, 커버, 음악만 바꿔.",color=Muted)
-            TemplateStyle.entries.chunked(2).forEach { row ->
+            Text("음악 또는 동영상 디자인을 고르고 글과 미디어를 바꿔.",color=Muted)
+            listOf(false,true).forEach { video ->
+            Text(if(video) "동영상 디자인" else "음원 디자인",fontWeight=FontWeight.Bold,fontSize=20.sp)
+            TemplateStyle.entries.filter { it.isVideo==video }.chunked(2).forEach { row ->
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     row.forEach { style ->
                         key(style) {
@@ -80,6 +82,7 @@ internal fun TemplateStudio() {
                     }
                     if(row.size==1) Spacer(Modifier.weight(1f))
                 }
+            }
             }
             HorizontalDivider()
             Text("내 프로젝트  ·  ${drafts.size}",fontWeight=FontWeight.Bold,fontSize=20.sp)
@@ -117,6 +120,8 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
         TemplateStyle.TAPE->"HIDDEN GEMS"
         TemplateStyle.CHART->"TOP 3 TRACKS"
         TemplateStyle.CUSTOM->"YOUR DESIGN"
+        TemplateStyle.VIDEO->"ON SCREEN"
+        TemplateStyle.VIDEO_CINEMA->"MUSIC IN FRAME"
     })
     return d.copy(cards=d.cards.mapIndexed { i,c -> c.copy(title=when(style) {
         TemplateStyle.PICKS->"R.I.P."
@@ -128,10 +133,11 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
         TemplateStyle.TAPE->"UNDERRATED"
         TemplateStyle.CHART->"TRACK ${i+1}"
         TemplateStyle.CUSTOM->"TRACK NAME"
+        TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA->"VIDEO TITLE"
     },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
 }
 @Composable
-internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null) {
+internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
     val context=LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(draft,index,renderWidth) {
@@ -158,6 +164,7 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
+        if(draft.style.isVideo) VideoClipPreview(card,videoPlaying,onVideoDone,onVideoError)
         if(bitmap!=null && (disc!=null || (draft.waveform && wave!=null))) Canvas(Modifier.fillMaxSize()) {
             val c=drawContext.canvas.nativeCanvas
             val scale=minOf(size.width/1080f,size.height/1920f)
@@ -182,6 +189,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var target by rememberSaveable { mutableIntStateOf(0) }
     var job by remember { mutableStateOf<Job?>(null) }
     var playback by remember { mutableStateOf<Job?>(null) }
+    var videoPlaying by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf("") }
     var playingIndex by remember { mutableIntStateOf(-1) }
@@ -189,7 +197,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var playbackGeneration by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     val busy=job!=null||importing
-    val playing=playback!=null
+    val playing=playback!=null||videoPlaying
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showTrim by rememberSaveable { mutableStateOf(false) }
     var expandedPreview by rememberSaveable { mutableStateOf(false) }
@@ -197,7 +205,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var showCustom by rememberSaveable { mutableStateOf(false) }
     val editorScroll=rememberScrollState()
     val latest by rememberUpdatedState(d)
-    fun stop() { playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
+    fun stop() { videoPlaying=false;playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
     fun change(next:TemplateDraft) {
         stop();output?.parentFile?.deleteRecursively();output=null;status="";update(next)
     }
@@ -212,7 +220,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         when {
             showTypography -> showTypography=false
             showCustom -> showCustom=false
-            expandedPreview -> expandedPreview=false
+            expandedPreview -> { stop();expandedPreview=false }
             playing -> stop()
             !busy -> close()
         }
@@ -248,6 +256,26 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             }
         }
     }
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) {
+            importing=true
+            scope.launch {
+                try {
+                    val (name,info)=withContext(Dispatchers.IO) {
+                        val metadata=videoInfo(ctx,uri)
+                        val name=ctx.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
+                            ?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "선택한 동영상"
+                        ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        name to metadata
+                    }
+                    patch(0,latest.cards[0].copy(video=uri.toString(),videoName=name,videoWidth=info.width,videoHeight=info.height,
+                        videoHasAudio=info.hasAudio,durationMs=info.durationMs,sourceMs=info.durationMs))
+                } catch(e:CancellationException) { throw e }
+                catch(e:Exception) { status=e.message?:"동영상을 읽을 수 없어." }
+                finally { importing=false }
+            }
+        }
+    }
     val savePicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri->
         val f=output
         if(uri!=null&&f!=null) {
@@ -263,6 +291,10 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     }
     fun preview(all:Boolean) {
         if(playing) { stop();return }
+        if(d.style.isVideo) {
+            try { d.validate();status="";videoPlaying=true } catch(e:Exception) { status=e.message?:"동영상을 먼저 선택해줘." }
+            return
+        }
         val generation=++playbackGeneration
         playback=scope.launch {
             try {
@@ -330,18 +362,21 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             TextButton(onClick=close,enabled=!busy&&!playing) { Text("‹ 목록") }
             Column(Modifier.weight(1f)) {
                 Text("JOGIC ${d.style.name}",fontWeight=FontWeight.Black,fontSize=18.sp)
-                Text("자동 저장 · ${templateSeconds(d.totalMs)}초 / 59초",fontSize=12.sp,color=if(d.totalMs>59000)Color(0xffff6671) else Muted)
+                Text(if(d.style.isVideo && card.video.isBlank()) "자동 저장 · 동영상 선택 전" else "자동 저장 · ${templateSeconds(d.totalMs)}초 / ${if(d.style.isVideo) 180 else 59}초",fontSize=12.sp,color=if(!d.style.isVideo&&d.totalMs>59000)Color(0xffff6671) else Muted)
             }
-            TextButton(onClick={expandedPreview=true},enabled=!busy) { Text("크게 보기") }
+            TextButton(onClick={stop();expandedPreview=true},enabled=!busy) { Text("크게 보기") }
         }
         if(showPreview) {
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
             TemplateImage(d,if(playingIndex>=0)playingIndex else i,
-                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { expandedPreview=true },renderWidth=720,playheadMs=if(playingIndex>=0)playheadMs else null)
+                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { stop();expandedPreview=true },renderWidth=720,playheadMs=if(playingIndex>=0)playheadMs else null,videoPlaying=videoPlaying,onVideoDone={stop()},onVideoError={stop();status="동영상 재생에 실패했어."})
         }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
-                Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "동영상 미리 재생") }
+                else {
+                    OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
+                    Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                }
             }
         }
         Column(Modifier.weight(1f).verticalScroll(editorScroll),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -355,6 +390,28 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("커스텀 디자인 편집 · 배치 / 색상")
             }
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
+            if(d.style.isVideo) {
+                HorizontalDivider()
+                Text("02 / 동영상",fontWeight=FontWeight.Bold,color=Muted)
+                OutlinedTextField(card.title,{patch(0,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("영상 제목 / 곡 이름")})
+                OutlinedTextField(card.artist,{patch(0,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 출처")})
+                OutlinedTextField(card.detail,{patch(0,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
+                Button(onClick={stop();videoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                    Text(if(card.video.isBlank())"동영상 선택" else "동영상 변경")
+                }
+                if(card.video.isNotBlank()) {
+                    Text(card.videoName,fontWeight=FontWeight.Bold,maxLines=2)
+                    Text("${card.videoWidth} × ${card.videoHeight} · ${templateSeconds(card.durationMs)}초 · ${if(card.videoHasAudio) "원본 소리 유지" else "무음 영상"}",fontSize=12.sp,color=Muted)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text("중앙 영상 크기",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                        Text("${card.videoSize}%",color=Lime,fontWeight=FontWeight.Bold)
+                    }
+                    Slider(value=card.videoSize.toFloat(),onValueChange={patch(0,latest.cards[0].copy(videoSize=it.roundToLong().toInt().coerceIn(25,100)))},
+                        valueRange=25f..100f,enabled=!busy)
+                    Text("원본 비율 유지 · 100%는 글씨를 가리지 않는 최대 크기",color=Muted,fontSize=12.sp)
+                    TextButton(onClick={patch(0,card.copy(videoSize=100))},enabled=!busy) { Text("기본 크기로") }
+                } else Text("1초~3분 영상 지원. 원본 전체와 소리를 그대로 사용해.",color=Muted,fontSize=12.sp)
+            } else {
             if(d.style==TemplateStyle.VINYL) {
                 HorizontalDivider()
                 Text("LP 디자인 설정",fontWeight=FontWeight.Bold,color=Muted)
@@ -463,6 +520,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Text("음량 ${(d.volume*100).toInt()}%")
             Slider(d.volume,{change(d.copy(volume=it))},enabled=!busy)
             }
+            } // Music-only controls
             Spacer(Modifier.height(8.dp))
         }
         if(output!=null) {
@@ -470,7 +528,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Button(onClick={saveGallery()},enabled=!busy,modifier=Modifier.weight(1f)) { Text("갤러리 저장") }
                 OutlinedButton(onClick={savePicker.launch("JOGIC_${d.style.name}_${d.episode}.mp4")},enabled=!busy,modifier=Modifier.weight(1f)) { Text("파일로 저장") }
             }
-        } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&d.totalMs<=59000) {
+        } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&(if(d.style.isVideo)card.video.isNotBlank() else d.totalMs<=59000)) {
             Text(if(busy)"처리 중…" else "MP4 만들기 · ${templateSeconds(d.totalMs)}초")
         }
         if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
@@ -491,14 +549,14 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                             Text("영상 미리보기",fontSize=20.sp,fontWeight=FontWeight.Black)
                             Text("9:16 · ${templateSeconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
                         }
-                        TextButton(onClick={expandedPreview=false}) { Text("닫기") }
+                        TextButton(onClick={stop();expandedPreview=false}) { Text("닫기") }
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                         val height=minOf(maxHeight,maxWidth*(16f/9f))
                         if(height>=48.dp) TemplateImage(d,if(playingIndex>=0)playingIndex else i,
-                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080,playheadMs=if(playingIndex>=0)playheadMs else null)
+                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080,playheadMs=if(playingIndex>=0)playheadMs else null,videoPlaying=videoPlaying,onVideoDone={stop()},onVideoError={stop();status="동영상 재생에 실패했어."})
                     }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    if(!d.style.isVideo) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         d.cards.forEachIndexed { n,c ->
                             val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
                             FilterChip(selected=(if(playingIndex>=0)playingIndex else i)==n,
@@ -506,8 +564,11 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
-                        Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                        if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "동영상 미리 재생") }
+                        else {
+                            OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
+                            Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                        }
                     }
                     if(status.isNotBlank()) Text(status,color=Muted,fontSize=12.sp,maxLines=2)
                 }
@@ -544,7 +605,7 @@ private fun TypographyScreen(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
             }
         }
     }
-    val availableRoles=if(d.style==TemplateStyle.DECODED) TextRole.entries.filter { it!=TextRole.ACCENT && it!=TextRole.META } else TextRole.entries
+    val availableRoles=if(d.style.isVideo) TextRole.entries.filter { it!=TextRole.ACCENT } else if(d.style==TemplateStyle.DECODED) TextRole.entries.filter { it!=TextRole.ACCENT && it!=TextRole.META } else TextRole.entries
     val look=d.typography[role] ?: TextLook()
     var hex by remember(role,look.color) { mutableStateOf(look.color?.let { String.format(java.util.Locale.US,"%06X",it and 0xffffff) } ?: "") }
     val parsed=hex.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }

@@ -10,13 +10,13 @@ import android.text.TextUtils
 import kotlin.math.max
 
 /** All previews and exports use the same 1080x1920 layout, scaled to the requested size. */
-internal fun renderTemplate(context: Context, draft: TemplateDraft, index: Int, width: Int = 1080): Bitmap {
+internal fun renderTemplate(context: Context, draft: TemplateDraft, index: Int, width: Int = 1080, videoOverlay:Boolean = false): Bitmap {
     val bmp = Bitmap.createBitmap(width, width * 16 / 9, Bitmap.Config.ARGB_8888)
     try {
         val canvas = Canvas(bmp)
         val scale = width / 1080f
         canvas.scale(scale, scale)
-        TemplatePainter(context,canvas).render(draft,index)
+        TemplatePainter(context,canvas).render(draft,index,videoOverlay)
         return bmp
     } catch (e: Exception) { bmp.recycle(); throw e }
 }
@@ -93,11 +93,37 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
             c.drawBitmap(image,Rect(left,top,left+sw,top+sh),RectF(x,y,x+w,y+h),p)
         } finally { image.recycle() }
     }
-    fun render(d:TemplateDraft,i:Int) {
+    fun render(d:TemplateDraft,i:Int,videoOverlay:Boolean = false) {
         typography=d.typography
         val a=d.cards[i]
         val tint=d.style.accent
         when(d.style) {
+            TemplateStyle.VIDEO, TemplateStyle.VIDEO_CINEMA -> {
+                val light=d.style==TemplateStyle.VIDEO_CINEMA
+                val bg=if(light)cream else 0xff101010.toInt()
+                val fg=if(light)ink else white
+                val muted=if(light)0xff665c50.toInt() else gray
+                c.drawColor(bg)
+                text(if(light)"JOGIC / VIDEO ARCHIVE" else "JOGIC. / VIDEO",65f,100f,950,42f,fg,face=heavy,role=TextRole.BRAND,maxHeight=85)
+                line(65f,198f,950f,tint,4f)
+                text(d.title.ifBlank { "ON SCREEN" },65f,238f,950,90f,fg,2,if(light)serif else heavy,role=TextRole.TITLE,maxHeight=220)
+                rect(VideoGeometry.LEFT,VideoGeometry.TOP,VideoGeometry.WIDTH,VideoGeometry.HEIGHT,Color.BLACK)
+                if(videoOverlay) {
+                    val clear=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
+                    c.drawRect(VideoGeometry.LEFT,VideoGeometry.TOP,VideoGeometry.RIGHT,VideoGeometry.BOTTOM,clear)
+                } else if(a.video.isBlank()) {
+                    circle(540f,930f,48f,tint)
+                    p.color=Color.BLACK
+                    val triangle=Path().apply { moveTo(528f,905f);lineTo(564f,930f);lineTo(528f,955f);close() }
+                    c.drawPath(triangle,p)
+                    text("VIDEO CLIP",65f,1010f,950,35f,gray,center=true)
+                }
+                line(65f,1430f,950f,tint,3f)
+                text(a.title,65f,1460f,950,68f,fg,2,if(light)serif else heavy,role=TextRole.TRACK,maxHeight=134)
+                text(a.artist,65f,1600f,950,38f,muted,role=TextRole.ARTIST,maxHeight=62)
+                text(a.detail,65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=145)
+                text("JOGIC / ${d.episode}",65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=50)
+            }
             TemplateStyle.PICKS -> {
                 c.drawColor(0xff141414.toInt())
                 text("JOGIC.",65f,105f,440,58f,white,face=heavy,role=TextRole.BRAND,maxHeight=80)

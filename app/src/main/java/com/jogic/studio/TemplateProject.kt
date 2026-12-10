@@ -14,26 +14,36 @@ internal enum class TemplateStyle(val label: String, val description: String, va
     NIGHT("네온 시네마", "새벽 감성 · 분위기 추천", 0xffb8a1ff.toInt()),
     TAPE("카세트 믹스테이프", "레트로 · 숨은 명곡", 0xffec734f.toInt()),
     CHART("스트리트 차트", "순위 · TOP 3", 0xff75e2d1.toInt()),
-    CUSTOM("나만의 디자인", "배치 · 색상 · 파형 자유 편집", 0xffd4ff4a.toInt())
+    CUSTOM("나만의 디자인", "배치 · 색상 · 파형 자유 편집", 0xffd4ff4a.toInt()),
+    VIDEO("미니멀 영상", "동영상 · 검정 배경", 0xffd4ff4a.toInt()),
+    VIDEO_CINEMA("영상 매거진", "동영상 · 아이보리 매거진", 0xffb34835.toInt());
+    val isVideo get() = this == VIDEO || this == VIDEO_CINEMA
 }
 
 internal data class TemplateCard(
     val title: String = "", val artist: String = "", val detail: String = "",
     val cover: String = "", val audio: String = "", val audioName: String = "",
     val sourceMs: Long = 0, val startMs: Long = 0, val durationMs: Long = 15000,
-    val fadeInMs: Long = 500, val fadeOutMs: Long = 800
+    val fadeInMs: Long = 500, val fadeOutMs: Long = 800,
+    val video: String = "", val videoName: String = "",
+    val videoWidth: Int = 0, val videoHeight: Int = 0,
+    val videoHasAudio: Boolean = false, val videoSize: Int = 100
 ) {
     fun json() = JSONObject().put("title",title).put("artist",artist).put("detail",detail)
         .put("cover",cover).put("audio",audio).put("audioName",audioName)
         .put("sourceMs",sourceMs).put("startMs",startMs).put("durationMs",durationMs)
         .put("fadeInMs",fadeInMs).put("fadeOutMs",fadeOutMs)
+        .put("video",video).put("videoName",videoName).put("videoWidth",videoWidth).put("videoHeight",videoHeight)
+        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize)
     companion object {
         fun read(j: JSONObject) = TemplateCard(j.optString("title"),j.optString("artist"),
             j.optString("detail"),j.optString("cover"),j.optString("audio"),j.optString("audioName"),
             j.optLong("sourceMs"),j.optLong("startMs").coerceAtLeast(0),
-            j.optLong("durationMs",15000).coerceIn(1000,59000),
+            j.optLong("durationMs",15000).coerceIn(1000,if(j.optString("video").isNotBlank()) MAX_VIDEO_MS else 59000L),
             j.optLong("fadeInMs",500).coerceIn(0,3000),
-            j.optLong("fadeOutMs",800).coerceIn(0,3000))
+            j.optLong("fadeOutMs",800).coerceIn(0,3000),
+            j.optString("video"),j.optString("videoName"),j.optInt("videoWidth"),j.optInt("videoHeight"),
+            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(25,100))
     }
 }
 internal data class TemplateDraft(
@@ -52,6 +62,13 @@ internal data class TemplateDraft(
         .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
         .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name)
     fun validate() {
+        if(style.isVideo) {
+            require(cards.size==1) { "영상 디자인은 동영상 한 개를 넣어줘." }
+            val c=cards.single()
+            require(c.video.isNotBlank()) { "먼저 동영상을 선택해줘." }
+            require(c.videoWidth>0 && c.videoHeight>0 && c.durationMs in 1000..MAX_VIDEO_MS) { "1초~3분 길이의 영상을 골라줘." }
+            return
+        }
         require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
         cards.forEachIndexed { i,c ->

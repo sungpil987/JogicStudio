@@ -9,6 +9,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.*
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.BitmapOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -25,9 +26,22 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
     val root=java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(),"jogic-template-").toFile()
     val output=File(root,"short.mp4")
     var complete=false
+    var videoOverlay:Bitmap?=null
     try {
         if(draft.waveform && draft.cards.any { it.audio.isNotBlank() }) progress("오디오 파형과 템플릿 준비 중…")
         val composition=withContext(Dispatchers.IO) {
+            if(draft.style.isVideo) {
+                val card=draft.cards.single()
+                val info=videoInfo(context,Uri.parse(card.video))
+                require(kotlin.math.abs(info.durationMs-card.durationMs)<=200) { "원본 영상이 변경되었어. 다시 선택해줘." }
+                val overlay=renderTemplate(context,draft,0,videoOverlay=true)
+                videoOverlay=overlay
+                val item=EditedMediaItem.Builder(MediaItem.fromUri(card.video))
+                    .setEffects(Effects(emptyList(),listOf(CenterVideoTransformation(card.videoSize),
+                        OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlay))))))
+                    .build()
+                return@withContext Composition.Builder(listOf(EditedMediaItemSequence.Builder(listOf(item)).build())).build()
+            }
             val visual=mutableListOf<EditedMediaItem>()
             val audio=mutableListOf<EditedMediaItem>()
             val hasMusic=draft.cards.any { it.audio.isNotBlank() }
@@ -103,12 +117,13 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                     get(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)=="1920") { "영상 해상도가 올바르지 않아." }
                 val length=get(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
                 require(kotlin.math.abs(length-draft.totalMs)<=200) { "영상 길이가 맞지 않아." }
-                if(draft.cards.any { it.audio.isNotBlank() }) require(get(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes") { "음원이 누락되었어." }
+                if(draft.cards.any { it.audio.isNotBlank() || (draft.style.isVideo && it.videoHasAudio) }) require(get(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes") { "음원이 누락되었어." }
             } finally { m.release() }
         }
         complete=true
         return output
     } finally {
+        videoOverlay?.recycle()
         if(!complete) root.deleteRecursively()
         else root.listFiles()?.filter { it!=output }?.forEach { it.delete() }
     }
