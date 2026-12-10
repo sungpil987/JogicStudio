@@ -9,7 +9,13 @@ class VinylMotionTest {
             val g=VinylGeometry.forSleeve(show)
             assertTrue(g.centerX-g.radius>=65f && g.centerX+g.radius<=905f)
             assertTrue(g.centerY-g.radius>=460f && g.centerY+g.radius<1220f)
-            if(show) assertTrue(g.sleeveX+g.sleeveSize+5f<g.centerX-g.radius)
+            if(show) {
+                // The disc center is aligned with the sleeve's right edge: half overlaps.
+                assertEquals(g.sleeveX+g.sleeveSize,g.centerX,0.001f)
+                assertEquals(g.sleeveY+g.sleeveSize/2f,g.centerY,0.001f)
+                assertTrue(g.centerX-g.radius>=g.sleeveX)
+                assertTrue(g.sleeveX+g.sleeveSize+5f<=905f && g.sleeveY+g.sleeveSize+8f<1220f)
+            }
         }
     }
     @Test fun recordMakesOneRevolutionEvery1800ms() {

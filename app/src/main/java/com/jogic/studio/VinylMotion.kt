@@ -12,7 +12,7 @@ internal data class VinylGeometry(val sleeveX:Float,val sleeveY:Float,val sleeve
                                   val centerX:Float,val centerY:Float,val radius:Float) {
     companion object {
         fun forSleeve(show:Boolean)=if(show)
-            VinylGeometry(65f,680f,404f,696f,882f,202f)
+            VinylGeometry(65f,580f,560f,625f,860f,280f)
         else VinylGeometry(0f,0f,0f,485f,854f,350f)
     }
 }
