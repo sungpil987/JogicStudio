@@ -9,7 +9,12 @@ internal enum class TemplateStyle(val label: String, val description: String, va
     PICKS("미니멀 매거진", "TOP 3 · 음악 추천", 0xffef4444.toInt()),
     DECODED("감성 시네마틱", "가사 · 음악 속 이야기", 0xffa9c4d4.toInt()),
     ARCHIVE("빈티지 매거진", "힙합 역사 · 앨범 소개", 0xffb34835.toInt()),
-    VS("스트리트 대결", "두 곡 · 앨범 비교", 0xffd1fc47.toInt())
+    VS("스트리트 대결", "두 곡 · 앨범 비교", 0xffd1fc47.toInt()),
+    VINYL("레코드 컬렉션", "LP · 좋아하는 앨범", 0xffefab75.toInt()),
+    NIGHT("네온 시네마", "새벽 감성 · 분위기 추천", 0xffb8a1ff.toInt()),
+    TAPE("카세트 믹스테이프", "레트로 · 숨은 명곡", 0xffec734f.toInt()),
+    CHART("스트리트 차트", "순위 · TOP 3", 0xff75e2d1.toInt()),
+    CUSTOM("나만의 디자인", "배치 · 색상 · 파형 자유 편집", 0xffd4ff4a.toInt())
 }
 
 internal data class TemplateCard(
@@ -37,12 +42,13 @@ internal data class TemplateDraft(
     val cards: List<TemplateCard> = defaults(style),
     val fade: Boolean = true, val volume: Float = 1f,
     val typography: Map<TextRole,TextLook> = emptyMap(),
-    val waveform: Boolean = true
+    val waveform: Boolean = true,
+    val custom: CustomLayout = CustomLayout()
 ) {
     val totalMs get() = cards.sumOf { it.durationMs }
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
         .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
-        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform)
+        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json())
     fun validate() {
         require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
@@ -55,7 +61,7 @@ internal data class TemplateDraft(
     }
     companion object {
         fun defaults(style: TemplateStyle): List<TemplateCard> = when(style) {
-            TemplateStyle.PICKS -> List(3) { TemplateCard(durationMs = 18000) }
+            TemplateStyle.PICKS, TemplateStyle.CHART -> List(3) { TemplateCard(durationMs = 18000) }
             TemplateStyle.VS -> List(2) { TemplateCard(durationMs = 25000) }
             else -> listOf(TemplateCard(durationMs = 30000))
         }
@@ -65,7 +71,7 @@ internal data class TemplateDraft(
             return TemplateDraft(j.getString("id"),style,j.optString("title"),j.optString("episode","001"),
                 List(a.length()) { TemplateCard.read(a.getJSONObject(it)) }.ifEmpty { defaults(style) },
                 j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f),
-                readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true))
+                readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true),CustomLayout.read(j.optJSONObject("custom")))
         }
     }
 }

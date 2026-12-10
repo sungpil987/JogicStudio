@@ -32,6 +32,12 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
     private val heavy = Typeface.create("sans-serif-condensed",Typeface.BOLD)
     private val serif = Typeface.create("serif",Typeface.BOLD)
     private fun rect(x:Float,y:Float,w:Float,h:Float,color:Int) { p.color=color; p.shader=null; c.drawRect(x,y,x+w,y+h,p) }
+    private fun round(x:Float,y:Float,w:Float,h:Float,r:Float,color:Int) {
+        p.color=color;p.shader=null;c.drawRoundRect(x,y,x+w,y+h,r,r,p)
+    }
+    private fun circle(x:Float,y:Float,r:Float,color:Int) {
+        p.color=color;p.shader=null;c.drawCircle(x,y,r,p)
+    }
     private fun line(x:Float,y:Float,w:Float,color:Int, h:Float=3f) = rect(x,y,w,h,color)
     private fun text(value:String,x:Float,y:Float,w:Int,size:Float,color:Int,
                      lines:Int=1,face:Typeface=Typeface.DEFAULT,center:Boolean=false,
@@ -149,6 +155,118 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 rect(390f,710f,190f,120f,black)
                 text("VS",390f,710f,190,100f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=120)
                 text("YOUR PICK?",65f,1665f,840,66f,tint,face=heavy,role=TextRole.ACCENT,maxHeight=160)
+            }
+
+            TemplateStyle.VINYL -> {
+                val paper=0xffeedcc3.toInt(); val dark=0xff30241e.toInt()
+                c.drawColor(paper)
+                text("JOGIC / RECORD CLUB",65f,98f,840,42f,dark,face=heavy,role=TextRole.BRAND,maxHeight=80)
+                line(65f,193f,840f,dark,4f)
+                text(d.title.ifBlank { "ON THE RECORD" },65f,228f,840,100f,dark,2,serif,role=TextRole.TITLE,maxHeight=230)
+                // Record sleeve and visible grooved vinyl disc.
+                circle(666f,923f,365f,0xff292524.toInt())
+                for(r in 85..350 step 17) {
+                    p.style=Paint.Style.STROKE;p.strokeWidth=2f
+                    circle(666f,923f,r.toFloat(),0xff463e39.toInt());p.style=Paint.Style.FILL
+                }
+                circle(666f,923f,112f,tint);circle(666f,923f,12f,dark)
+                rect(67f,562f,676f,676f,0xffc6ad8f.toInt())
+                cover(a.cover,65f,548f,654f,654f,tint)
+                rect(65f,1202f,654f,58f,dark)
+                text("SIDE A  /  ${(i+1).toString().padStart(2,'0')}",85f,1210f,610,34f,paper,face=heavy,role=TextRole.ACCENT,maxHeight=46)
+                text(a.title.ifBlank { "ALBUM TITLE" },65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)
+                text(a.artist,65f,1485f,840,43f,dark,face=heavy,role=TextRole.ARTIST,maxHeight=75)
+                text(a.detail,65f,1575f,840,40f,dark,3,role=TextRole.DETAIL,maxHeight=150)
+                line(65f,1735f,840f,dark,3f)
+                text("COLLECTION  /  ${d.episode}",65f,1754f,840,30f,dark,face=heavy,role=TextRole.META,maxHeight=65)
+            }
+            TemplateStyle.NIGHT -> {
+                val base=0xff100e21.toInt()
+                c.drawColor(base)
+                if(a.cover.isNotBlank()) cover(a.cover,0f,0f,1080f,1920f,tint)
+                p.color=Color.WHITE
+                p.shader=LinearGradient(0f,0f,0f,1920f,intArrayOf(0xe5100e21.toInt(),0xa6100e21.toInt(),0xff100e21.toInt()),floatArrayOf(0f,.40f,1f),Shader.TileMode.CLAMP)
+                c.drawRect(0f,0f,1080f,1920f,p);p.shader=null
+                text("JOGIC AFTER HOURS",65f,100f,840,42f,tint,face=heavy,center=true,role=TextRole.BRAND,maxHeight=80)
+                text("NIGHT SERIES  /  ${d.episode}",65f,177f,840,30f,white,center=true,role=TextRole.META,maxHeight=60)
+                text(d.title.ifBlank { "AFTER MIDNIGHT" },65f,270f,840,90f,white,2,serif,true,role=TextRole.TITLE,maxHeight=235)
+                for(j in 12 downTo 1) round(120f-j*2,560f-j*2,730f+j*4,730f+j*4,30f,((9+j) shl 24) or (tint and 0xffffff))
+                round(120f,560f,730f,730f,18f,tint)
+                cover(a.cover,127f,567f,716f,716f,tint)
+                text(a.title.ifBlank { "NOW PLAYING" },65f,1350f,840,70f,white,2,heavy,true,role=TextRole.TRACK,maxHeight=155)
+                text(a.artist,65f,1508f,840,42f,tint,center=true,role=TextRole.ARTIST,maxHeight=75)
+                text(a.detail.ifBlank { "LISTEN CLOSELY." },65f,1600f,840,40f,white,3,Typeface.DEFAULT,true,role=TextRole.DETAIL,maxHeight=150)
+                line(340f,1770f,290f,tint,4f)
+                text("• ON AIR •",65f,1790f,840,28f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=35)
+            }
+            TemplateStyle.TAPE -> {
+                val paper=0xffe2cbb6.toInt(); val dark=0xff352c29.toInt(); val shell=0xff54423c.toInt()
+                c.drawColor(paper)
+                round(40f,78f,920f,1718f,24f,dark)
+                text("JOGIC MIXTAPE",80f,117f,820,42f,tint,face=heavy,role=TextRole.BRAND,maxHeight=76)
+                text(d.title.ifBlank { "HIDDEN GEMS" },80f,230f,820,92f,paper,2,heavy,role=TextRole.TITLE,maxHeight=220)
+                round(76f,502f,856f,805f,30f,shell)
+                round(105f,531f,798f,485f,14f,paper)
+                cover(a.cover,128f,555f,437f,437f,tint)
+                text("SIDE",590f,570f,280,48f,dark,face=heavy,center=true,role=TextRole.META,maxHeight=80)
+                text("${(i+1).toString().padStart(2,'0')}",590f,660f,280,150f,dark,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=170)
+                line(595f,890f,272f,dark,4f)
+                round(150f,1054f,710f,192f,22f,0xff151515.toInt())
+                for(x in listOf(304f,708f)) {
+                    circle(x,1150f,78f,paper);circle(x,1150f,49f,dark)
+                    for(j in 0..5) {
+                        val theta=j*Math.PI/3
+                        circle(x+(kotlin.math.cos(theta)*30).toFloat(),1150f+(kotlin.math.sin(theta)*30).toFloat(),8f,paper)
+                    }
+                    circle(x,1150f,13f,tint)
+                }
+                line(382f,1147f,248f,tint,6f)
+                text(a.title.ifBlank { "TRACK NAME" },80f,1340f,820,70f,paper,2,heavy,role=TextRole.TRACK,maxHeight=155)
+                text(a.artist,80f,1497f,820,40f,tint,face=heavy,role=TextRole.ARTIST,maxHeight=70)
+                text(a.detail,80f,1580f,820,40f,paper,3,role=TextRole.DETAIL,maxHeight=155)
+                text("TAPE ${d.episode}  /  PRESS PLAY",80f,1740f,820,32f,tint,face=heavy,role=TextRole.META,maxHeight=55)
+            }
+            TemplateStyle.CHART -> {
+                val base=0xff0d1919.toInt();val muted=0xff79a3a0.toInt()
+                c.drawColor(base)
+                for(x in 65..905 step 70) rect(x.toFloat(),90f,1f,1700f,0xff203332.toInt())
+                for(y in 100..1800 step 100) line(65f,y.toFloat(),840f,0xff203332.toInt(),1f)
+                text("JOGIC CHARTS",65f,100f,840,54f,tint,face=heavy,role=TextRole.BRAND,maxHeight=85)
+                text("THE RANKING / ${d.episode}",65f,185f,840,34f,muted,face=heavy,role=TextRole.META,maxHeight=55)
+                text(d.title.ifBlank { "TOP 3 TRACKS" },65f,290f,840,104f,white,2,heavy,role=TextRole.TITLE,maxHeight=235)
+                val rank=(d.cards.size-i).toString().padStart(2,'0')
+                rect(65f,553f,840f,122f,tint)
+                text("#$rank",88f,558f,370,101f,base,face=heavy,role=TextRole.ACCENT,maxHeight=110)
+                text("RANK / ${d.cards.size}",530f,588f,350,41f,base,face=heavy,center=true,role=TextRole.META,maxHeight=60)
+                cover(a.cover,65f,695f,560f,560f,tint)
+                for(j in 0 until minOf(d.cards.size,8)) {
+                    val y=716f+j*64f
+                    rect(655f,y,250f,45f,if(j==i)tint else 0xff263d3c.toInt())
+                    text("${(d.cards.size-j).toString().padStart(2,'0')}  /  TRACK",669f,y+5,222,29f,if(j==i)base else muted,face=heavy,role=TextRole.META,maxHeight=38)
+                }
+                text(a.title.ifBlank { "TRACK NAME" },65f,1300f,840,82f,white,2,heavy,role=TextRole.TRACK,maxHeight=170)
+                text(a.artist,65f,1480f,840,44f,tint,face=heavy,role=TextRole.ARTIST,maxHeight=75)
+                text(a.detail,65f,1570f,840,40f,muted,3,role=TextRole.DETAIL,maxHeight=160)
+                line(65f,1755f,840f,tint,5f)
+                text("RANKED BY JOGIC",65f,1772f,840,32f,tint,face=heavy,role=TextRole.META,maxHeight=53)
+            }
+            TemplateStyle.CUSTOM -> {
+                val l=d.custom
+                c.drawColor(l.background)
+                if(l.backgroundImage.isNotBlank()) cover(l.backgroundImage,0f,0f,1080f,1920f,l.accent)
+                val coverBox=l.box(CustomLayer.COVER)
+                if(coverBox.visible) cover(a.cover,coverBox.left,coverBox.top,coverBox.width,coverBox.height,l.accent)
+                fun layer(type:CustomLayer,value:String,role:TextRole,size:Float,color:Int,lines:Int=1,face:Typeface=heavy) {
+                    val b=l.box(type)
+                    if(b.visible) text(value,b.left,b.top,b.width.toInt(),size,color,lines,face,b.centered,role,b.height.toInt())
+                }
+                layer(CustomLayer.BRAND,l.brand,TextRole.BRAND,55f,l.accent)
+                layer(CustomLayer.TITLE,d.title.ifBlank { "YOUR TITLE" },TextRole.TITLE,92f,l.foreground,4)
+                layer(CustomLayer.TRACK,a.title.ifBlank { "TRACK NAME" },TextRole.TRACK,70f,l.foreground,3)
+                layer(CustomLayer.ARTIST,a.artist,TextRole.ARTIST,42f,l.foreground,2)
+                layer(CustomLayer.DETAIL,a.detail,TextRole.DETAIL,42f,l.foreground,8,Typeface.DEFAULT)
+                layer(CustomLayer.BADGE,l.badge,TextRole.ACCENT,46f,l.accent,2)
+                layer(CustomLayer.META,l.meta,TextRole.META,30f,l.foreground,2)
             }
         }
     }

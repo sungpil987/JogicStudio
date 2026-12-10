@@ -130,22 +130,29 @@ internal object WaveAnalyzer {
 }
 
 /** The same 1080x1920-coordinate drawing used in preview and in the exported video. */
-internal class WavePainter(private val tint:Int) {
+internal class WavePainter(draft:TemplateDraft) {
+    private val layout=if(draft.style==TemplateStyle.CUSTOM) draft.custom.box(CustomLayer.WAVE) else null
+    private val tint=if(draft.style==TemplateStyle.CUSTOM) draft.custom.waveColor else draft.style.accent
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     fun draw(canvas:Canvas,samples:WaveSamples,localMs:Long,card:TemplateCard,fade:Boolean,volume:Float) {
-        if(card.audio.isBlank()) return
+        if(card.audio.isBlank() || layout?.visible==false) return
         val gain=FadeEnvelope(card.durationMs,if(fade)card.fadeInMs else 0L,if(fade)card.fadeOutMs else 0L,volume).gainAt(localMs)
         val bars=SPECTRUM_BANDS*2
-        val step=840f/bars
+        val x0=layout?.left ?: 65f
+        val width=layout?.width ?: 840f
+        val center=layout?.let { it.top+it.height/2f } ?: 1865f
+        val maxHeight=layout?.height ?: 80f
+        val step=width/bars
+        val gap=(step*0.34f).coerceAtMost(6f)
         paint.color=tint
         for(i in 0 until bars) {
             // Bass in the center, treble toward both edges. Each bar stays anchored.
             val band=if(i<SPECTRUM_BANDS) SPECTRUM_BANDS-1-i else i-SPECTRUM_BANDS
             val level=samples.at(localMs,band)*gain
-            val h=4f+level*76f
+            val h=4f+level*(maxHeight-4f).coerceAtLeast(0f)
             paint.alpha=255
-            val x=65f+i*step+3f
-            canvas.drawRoundRect(x,1865f-h/2f,x+step-6f,1865f+h/2f,4f,4f,paint)
+            val x=x0+i*step+gap/2f
+            canvas.drawRoundRect(x,center-h/2f,x+step-gap,center+h/2f,minOf(4f,step/3f),minOf(4f,step/3f),paint)
         }
     }
 }
@@ -153,7 +160,7 @@ internal class WavePainter(private val tint:Int) {
 /** Composition-wide clock keeps consecutive cards aligned with their trimmed audio. */
 @OptIn(UnstableApi::class)
 internal class AudioWaveOverlay(private val draft:TemplateDraft,private val waves:List<WaveSamples>):BitmapOverlay() {
-    private val painter=WavePainter(draft.style.accent)
+    private val painter=WavePainter(draft)
     // Alternate two buffers: older BitmapOverlay versions may cache by bitmap identity.
     private val bitmaps by lazy { Array(2) { Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888) } }
     private val canvases by lazy { Array(2) { Canvas(bitmaps[it]) } }

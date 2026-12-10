@@ -78,6 +78,7 @@ internal fun TemplateStudio() {
                             }
                         }
                     }
+                    if(row.size==1) Spacer(Modifier.weight(1f))
                 }
             }
             HorizontalDivider()
@@ -111,16 +112,26 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
         TemplateStyle.DECODED->"WHITE FERRARI"
         TemplateStyle.ARCHIVE->"MASK & MUSIC"
         TemplateStyle.VS->"WHICH ONE?"
+        TemplateStyle.VINYL->"ON THE RECORD"
+        TemplateStyle.NIGHT->"AFTER MIDNIGHT"
+        TemplateStyle.TAPE->"HIDDEN GEMS"
+        TemplateStyle.CHART->"TOP 3 TRACKS"
+        TemplateStyle.CUSTOM->"YOUR DESIGN"
     })
     return d.copy(cards=d.cards.mapIndexed { i,c -> c.copy(title=when(style) {
         TemplateStyle.PICKS->"R.I.P."
         TemplateStyle.DECODED->"WHITE FERRARI"
         TemplateStyle.ARCHIVE->"MF DOOM"
         TemplateStyle.VS->if(i==0) "ALBUM A" else "ALBUM B"
+        TemplateStyle.VINYL->"RECORD OF THE DAY"
+        TemplateStyle.NIGHT->"LATE NIGHT DRIVE"
+        TemplateStyle.TAPE->"UNDERRATED"
+        TemplateStyle.CHART->"TRACK ${i+1}"
+        TemplateStyle.CUSTOM->"TRACK NAME"
     },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
 }
 @Composable
-private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null) {
+internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null) {
     val context=LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(draft,index,renderWidth) {
@@ -136,7 +147,7 @@ private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifi
             catch(_:Exception) { wave=null }
         }
     }
-    val painter=remember(draft.style) { WavePainter(draft.style.accent) }
+    val painter=remember(draft.style,draft.custom) { WavePainter(draft) }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
@@ -175,6 +186,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var showTrim by rememberSaveable { mutableStateOf(false) }
     var expandedPreview by rememberSaveable { mutableStateOf(false) }
     var showTypography by rememberSaveable { mutableStateOf(false) }
+    var showCustom by rememberSaveable { mutableStateOf(false) }
     val editorScroll=rememberScrollState()
     val latest by rememberUpdatedState(d)
     fun stop() { playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
@@ -191,6 +203,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     BackHandler {
         when {
             showTypography -> showTypography=false
+            showCustom -> showCustom=false
             expandedPreview -> expandedPreview=false
             playing -> stop()
             !busy -> close()
@@ -301,7 +314,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             finally {job=null}
         }
     }
-    if(!showTypography && !expandedPreview) BoxWithConstraints(modifier.fillMaxSize()) {
+    if(!showTypography && !expandedPreview && !showCustom) BoxWithConstraints(modifier.fillMaxSize()) {
     val previewHeight=minOf(380.dp,maxHeight*0.48f,(maxWidth-32.dp)*(16f/9f))
     val showPreview=maxHeight>410.dp
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
@@ -330,12 +343,15 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("01 / 영상 제목",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=Muted)
                 OutlinedButton(onClick={stop();showTypography=true},enabled=!busy) { Text("글씨 · 폰트 설정") }
             }
+            if(d.style==TemplateStyle.CUSTOM) Button(onClick={stop();showCustom=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                Text("커스텀 디자인 편집 · 배치 / 색상")
+            }
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
             HorizontalDivider()
             Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 d.cards.forEachIndexed { n,c ->
-                    val label=if(d.style==TemplateStyle.PICKS) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                    val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
                     FilterChip(selected=i==n,onClick={stop();index=n},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
                 }
                 if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
@@ -437,6 +453,9 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     if(showTypography) {
         TypographyScreen(d,i,{change(it)},{showTypography=false},modifier)
     }
+    if(showCustom) {
+        CustomLayoutScreen(d,i,{change(it)},{showCustom=false},modifier)
+    }
     if(expandedPreview) {
         Surface(modifier=modifier.fillMaxSize(),color=Ink) {
                 Column(Modifier.fillMaxSize().padding(horizontal=16.dp,vertical=8.dp),
@@ -455,7 +474,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         d.cards.forEachIndexed { n,c ->
-                            val label=if(d.style==TemplateStyle.PICKS) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                            val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
                             FilterChip(selected=(if(playingIndex>=0)playingIndex else i)==n,
                                 onClick={stop();index=n},enabled=!busy,label={Text(label)})
                         }
