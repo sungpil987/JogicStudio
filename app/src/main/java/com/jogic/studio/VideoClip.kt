@@ -6,6 +6,8 @@ import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.view.Surface
@@ -28,6 +30,7 @@ import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal data class VideoInfo(val width:Int,val height:Int,val durationMs:Long,val hasAudio:Boolean)
@@ -61,13 +64,17 @@ internal class CenterVideoTransformation(private val percent:Int):MatrixTransfor
 }
 
 @Composable
-internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,onDone:()->Unit,onError:()->Unit) {
+internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,positionMs:Long,startMs:Long,generation:Int,onPosition:(Long)->Unit,onDone:()->Unit,onError:()->Unit) {
     if(card.video.isBlank() || card.videoWidth<=0 || card.videoHeight<=0) return
     val context=LocalContext.current
+    val position by rememberUpdatedState(onPosition)
     val done by rememberUpdatedState(onDone)
     val error by rememberUpdatedState(onError)
     var poster by remember(card.video) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(card.video) {
+    LaunchedEffect(card.video,if(playing) null else positionMs) {
+        if(playing) return@LaunchedEffect
+        delay(80)
+        val frameUs=positionMs.coerceIn(0L,(card.durationMs-1).coerceAtLeast(0L))*1000
         poster=withContext(Dispatchers.IO) {
             runCatching {
                 val m=MediaMetadataRetriever()
@@ -75,9 +82,9 @@ internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,onDone:()->Unit,
                     m.setDataSource(context,Uri.parse(card.video))
                     if(Build.VERSION.SDK_INT>=27) {
                         val scale=minOf(1f,720f/maxOf(card.videoWidth,card.videoHeight))
-                        m.getScaledFrameAtTime(0L,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        m.getScaledFrameAtTime(frameUs,MediaMetadataRetriever.OPTION_CLOSEST,
                             (card.videoWidth*scale).toInt().coerceAtLeast(1),(card.videoHeight*scale).toInt().coerceAtLeast(1))
-                    } else m.getFrameAtTime(0L,MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } else m.getFrameAtTime(frameUs,MediaMetadataRetriever.OPTION_CLOSEST)
                 } finally { m.release() }
             }.getOrNull()
         }
@@ -98,10 +105,10 @@ internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,onDone:()->Unit,
                     }
                 }
             }
-            if(playing) key(card.video) {
+            if(playing) key(card.video,generation) {
                 AndroidView(factory={ ctx ->
                     CroppedVideoView(ctx,Uri.parse(card.video),fit.width/VideoGeometry.WIDTH,fit.height/VideoGeometry.HEIGHT,
-                        { done() },{ error() })
+                        startMs,{ position(it) },{ done() },{ error() })
                 },modifier=Modifier.fillMaxSize(),update={ view ->
                     view.setZoom(fit.width/VideoGeometry.WIDTH,fit.height/VideoGeometry.HEIGHT)
                 },onReset=null,onRelease={ it.releaseVideo() })
@@ -113,10 +120,26 @@ internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,onDone:()->Unit,
 /** A TextureView is clipped by its own viewport (unlike a SurfaceView). */
 private class CroppedVideoView(
     context:Context,private val uri:Uri,private var sx:Float,private var sy:Float,
-    private val done:()->Unit,private val failed:()->Unit
+    private val startMs:Long,private val position:(Long)->Unit,private val done:()->Unit,private val failed:()->Unit
 ):TextureView(context),TextureView.SurfaceTextureListener {
     private var player:MediaPlayer?=null
     private var surface:Surface?=null
+    private val handler=Handler(Looper.getMainLooper())
+    private val tick=object:Runnable {
+        override fun run() {
+            val p=player ?: return
+            try {
+                position(p.currentPosition.toLong())
+                if(player===p) handler.postDelayed(this,50)
+            } catch(e:Exception) { if(player===p) failed() }
+        }
+    }
+    private fun begin(p:MediaPlayer) {
+        if(player!==p) return
+        p.start()
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+    }
     init { surfaceTextureListener=this }
     fun setZoom(x:Float,y:Float) {
         sx=x;sy=y
@@ -131,9 +154,15 @@ private class CroppedVideoView(
             player=p
             p.setDataSource(context,uri)
             p.setSurface(target)
-            p.setOnPreparedListener { if(player===it) it.start() }
-            p.setOnCompletionListener { if(player===it) done() }
-            p.setOnErrorListener { mp,_,_-> if(player===mp) failed();true }
+            p.setOnPreparedListener { mp ->
+                if(player===mp) {
+                    val seek=startMs.coerceIn(0L,(mp.duration.toLong()-1).coerceAtLeast(0L))
+                    if(seek>0L) mp.seekTo(seek,MediaPlayer.SEEK_CLOSEST) else begin(mp)
+                }
+            }
+            p.setOnSeekCompleteListener { begin(it) }
+            p.setOnCompletionListener { if(player===it) { handler.removeCallbacks(tick);done() } }
+            p.setOnErrorListener { mp,_,_-> if(player===mp) { handler.removeCallbacks(tick);failed() };true }
             p.prepareAsync()
         } catch(e:Exception) { releaseVideo();failed() }
     }
@@ -141,6 +170,7 @@ private class CroppedVideoView(
     override fun onSurfaceTextureUpdated(texture:SurfaceTexture) {}
     override fun onSurfaceTextureDestroyed(texture:SurfaceTexture):Boolean { releaseVideo();return true }
     fun releaseVideo() {
+        handler.removeCallbacks(tick)
         val p=player;player=null
         p?.release()
         surface?.release();surface=null

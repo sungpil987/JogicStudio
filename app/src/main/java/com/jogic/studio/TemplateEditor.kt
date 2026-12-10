@@ -137,7 +137,7 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
     },artist=if(style==TemplateStyle.DECODED) "FRANK OCEAN" else "JOGIC",detail=if(style==TemplateStyle.DECODED) "어떤 음악은 추억처럼 느껴진다." else "") })
 }
 @Composable
-internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
+internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,videoStartMs:Long=0L,videoGeneration:Int=0,onVideoPosition:(Long)->Unit={},onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
     val context=LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(draft,index,renderWidth) {
@@ -164,7 +164,7 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
-        if(draft.style.isVideo) VideoClipPreview(card,videoPlaying,onVideoDone,onVideoError)
+        if(draft.style.isVideo) VideoClipPreview(card,videoPlaying,playheadMs ?: 0L,videoStartMs,videoGeneration,onVideoPosition,onVideoDone,onVideoError)
         if(bitmap!=null && (disc!=null || (draft.waveform && wave!=null))) Canvas(Modifier.fillMaxSize()) {
             val c=drawContext.canvas.nativeCanvas
             val scale=minOf(size.width/1080f,size.height/1920f)
@@ -192,8 +192,14 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var videoPlaying by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf("") }
-    var playingIndex by remember { mutableIntStateOf(-1) }
-    var playheadMs by remember { mutableLongStateOf(0L) }
+    var playheadMs by rememberSaveable { mutableLongStateOf(0L) }
+    var videoStartMs by remember { mutableLongStateOf(0L) }
+    var lastMode by remember { mutableStateOf(true) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var resumeMode by remember { mutableStateOf<Boolean?>(null) }
+    val timeline=remember(d.cards.map { it.durationMs }) { PreviewTimeline(d.cards.map { it.durationMs }) }
+    val cursor=timeline.global(i,playheadMs)
+
     var playbackGeneration by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     val busy=job!=null||importing
@@ -205,9 +211,18 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var showCustom by rememberSaveable { mutableStateOf(false) }
     val editorScroll=rememberScrollState()
     val latest by rememberUpdatedState(d)
-    fun stop() { videoPlaying=false;playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
+    fun stop() {
+        videoPlaying=false;playbackGeneration++;playback?.cancel();playback=null
+    }
+    fun selectCard(n:Int) { stop();index=n;playheadMs=0L }
+
     fun change(next:TemplateDraft) {
-        stop();output?.parentFile?.deleteRecursively();output=null;status="";update(next)
+        stop()
+        val previous=latest.cards.getOrNull(index)
+        val updated=next.cards.getOrNull(index)
+        playheadMs=if(updated==null || previous==null || previous.audio!=updated.audio || previous.video!=updated.video || previous.startMs!=updated.startMs) 0L
+            else playheadMs.coerceIn(0L,updated.durationMs)
+        output?.parentFile?.deleteRecursively();output=null;status="";update(next)
     }
     fun patch(which:Int,c:TemplateCard) {
         val current=latest
@@ -289,17 +304,25 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             }
         }
     }
-    fun preview(all:Boolean) {
-        if(playing) { stop();return }
+    fun startPreview(all:Boolean) {
+        if(busy) return
+        try { d.validate() } catch(e:Exception) { status=e.message?:"미리보기 준비에 실패했어.";return }
+        stop()
+        lastMode=all
+        val selected=index.coerceIn(d.cards.indices)
+        val local=playheadMs.coerceIn(0L,d.cards[selected].durationMs)
+        val projectPosition=timeline.global(selected,local)
+        val point=if(all) timeline.locate(if(projectPosition>=timeline.total) 0 else projectPosition)
+            else PreviewTimeline.Point(selected,if(local>=d.cards[selected].durationMs) 0L else local)
+        index=point.index;playheadMs=point.localMs
+        val generation=++playbackGeneration
         if(d.style.isVideo) {
-            try { d.validate();status="";videoPlaying=true } catch(e:Exception) { status=e.message?:"동영상을 먼저 선택해줘." }
+            status="";videoStartMs=point.localMs;videoPlaying=true
             return
         }
-        val generation=++playbackGeneration
-        playback=scope.launch {
+        playback=scope.launch(start=CoroutineStart.LAZY) {
             try {
-                d.validate()
-                val indices=if(all)d.cards.indices.toList() else listOf(i)
+                val indices=if(all) point.index..d.cards.lastIndex else point.index..point.index
                 if(d.waveform && indices.any { d.cards[it].audio.isNotBlank() }) {
                     status="오디오 파형 준비 중…"
                     try {
@@ -309,13 +332,33 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     catch(_:Exception) { status="파형을 분석하지 못했어. 음악은 재생할게." }
                 }
                 for(j in indices) {
-                    playingIndex=j;playheadMs=0L
-                    playTemplateCard(ctx,d.cards[j],d.volume,d.fade) { ms -> if(generation==playbackGeneration) playheadMs=ms }
+                    val offset=if(j==point.index)point.localMs else 0L
+                    index=j;playheadMs=offset
+                    playTemplateCard(ctx,d.cards[j],d.volume,d.fade,offset) { ms ->
+                        if(generation==playbackGeneration) playheadMs=ms
+                    }
                 }
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status=e.message?:"음원 재생에 실패했어." }
-            finally { if(generation==playbackGeneration) { playingIndex=-1;playback=null } }
+            finally { if(generation==playbackGeneration) playback=null }
         }
+        playback?.start()
+    }
+    fun preview(all:Boolean) {
+        if(playback!=null||videoPlaying) stop() else startPreview(all)
+    }
+    fun scrub(position:Long) {
+        if(!isScrubbing) {
+            resumeMode=if(playback!=null||videoPlaying) lastMode else null
+            isScrubbing=true;stop()
+        }
+        val point=timeline.locate(position)
+        index=point.index;playheadMs=point.localMs
+    }
+    fun finishScrub() {
+        val mode=resumeMode
+        resumeMode=null;isScrubbing=false
+        if(mode!=null && timeline.global(index,playheadMs)<timeline.total) startPreview(mode)
     }
     fun export() {
         stop()
@@ -354,9 +397,14 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             finally {job=null}
         }
     }
+    val viewGeneration=playbackGeneration
+    val videoPosition:(Long)->Unit={ ms -> if(videoPlaying && viewGeneration==playbackGeneration) playheadMs=ms.coerceIn(0L,card.durationMs) }
+    val videoDone:()->Unit={ if(viewGeneration==playbackGeneration) { playheadMs=card.durationMs;stop() } }
+    val videoError:()->Unit={ if(viewGeneration==playbackGeneration) { stop();status="동영상 재생에 실패했어." } }
     if(!showTypography && !expandedPreview && !showCustom) BoxWithConstraints(modifier.fillMaxSize()) {
-    val previewHeight=minOf(380.dp,maxHeight*0.48f,(maxWidth-32.dp)*(16f/9f))
+    val previewHeight=minOf(380.dp,maxHeight*0.39f,(maxWidth-32.dp)*(16f/9f))
     val showPreview=maxHeight>410.dp
+    LaunchedEffect(showPreview) { if(!showPreview && videoPlaying) stop() }
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick=close,enabled=!busy&&!playing) { Text("‹ 목록") }
@@ -368,14 +416,15 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         }
         if(showPreview) {
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-            TemplateImage(d,if(playingIndex>=0)playingIndex else i,
-                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { stop();expandedPreview=true },renderWidth=720,playheadMs=if(playingIndex>=0)playheadMs else null,videoPlaying=videoPlaying,onVideoDone={stop()},onVideoError={stop();status="동영상 재생에 실패했어."})
+            TemplateImage(d,i,
+                Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { stop();expandedPreview=true },renderWidth=720,playheadMs=playheadMs.coerceIn(0L,card.durationMs),videoPlaying=videoPlaying,videoStartMs=videoStartMs,videoGeneration=viewGeneration,onVideoPosition=videoPosition,onVideoDone=videoDone,onVideoError=videoError)
         }
+            PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "동영상 미리 재생") }
+                if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
                 else {
-                    OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
-                    Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                    OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "현재 곡 듣기") }
+                    Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "전체 재생") }
                 }
             }
         }
@@ -435,19 +484,19 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 d.cards.forEachIndexed { n,c ->
                     val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
-                    FilterChip(selected=i==n,onClick={stop();index=n},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
+                    FilterChip(selected=i==n,onClick={selectCard(n)},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
                 }
                 if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
-                    AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size},enabled=!busy,label={Text("+ 추가")})
+                    AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size;playheadMs=0L},enabled=!busy,label={Text("+ 추가")})
             }
             if(d.style!=TemplateStyle.VS&&d.cards.size>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={
-                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i-1);change(d.copy(cards=cards));index=i-1
+                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i-1);change(d.copy(cards=cards));index=i-1;playheadMs=0L
                 },enabled=!busy&&i>0) { Text("앞으로") }
                 OutlinedButton(onClick={
-                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i+1);change(d.copy(cards=cards));index=i+1
+                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i+1);change(d.copy(cards=cards));index=i+1;playheadMs=0L
                 },enabled=!busy&&i<d.cards.lastIndex) { Text("뒤로") }
-                TextButton(onClick={change(d.copy(cards=d.cards.filterIndexed { n,_->n!=i }));index=(i-1).coerceAtLeast(0)},enabled=!busy) { Text("삭제") }
+                TextButton(onClick={change(d.copy(cards=d.cards.filterIndexed { n,_->n!=i }));index=(i-1).coerceAtLeast(0);playheadMs=0L},enabled=!busy) { Text("삭제") }
             }
             OutlinedTextField(card.title,{patch(i,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("곡 제목 / 앨범 이름")})
             OutlinedTextField(card.artist,{patch(i,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 연도")})
@@ -553,26 +602,50 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                         val height=minOf(maxHeight,maxWidth*(16f/9f))
-                        if(height>=48.dp) TemplateImage(d,if(playingIndex>=0)playingIndex else i,
-                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080,playheadMs=if(playingIndex>=0)playheadMs else null,videoPlaying=videoPlaying,onVideoDone={stop()},onVideoError={stop();status="동영상 재생에 실패했어."})
+                        if(height>=48.dp) TemplateImage(d,i,
+                            Modifier.height(height).aspectRatio(9f/16),renderWidth=1080,playheadMs=playheadMs.coerceIn(0L,card.durationMs),videoPlaying=videoPlaying,videoStartMs=videoStartMs,videoGeneration=viewGeneration,onVideoPosition=videoPosition,onVideoDone=videoDone,onVideoError=videoError)
                     }
+                    PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
                     if(!d.style.isVideo) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         d.cards.forEachIndexed { n,c ->
                             val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
-                            FilterChip(selected=(if(playingIndex>=0)playingIndex else i)==n,
-                                onClick={stop();index=n},enabled=!busy,label={Text(label)})
+                            FilterChip(selected=(i)==n,
+                                onClick={selectCard(n)},enabled=!busy,label={Text(label)})
                         }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "동영상 미리 재생") }
+                        if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
                         else {
-                            OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
-                            Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
+                            OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "현재 곡 듣기") }
+                            Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "전체 재생") }
                         }
                     }
                     if(status.isNotBlank()) Text(status,color=Muted,fontSize=12.sp,maxLines=2)
                 }
         }
+    }
+}
+private fun previewClock(ms:Long):String {
+    val t=ms.coerceAtLeast(0)/100
+    return String.format(java.util.Locale.US,"%02d:%02d.%d",t/600,(t/10)%60,t%10)
+}
+
+@Composable
+private fun PlaybackSeekBar(position:Long,total:Long,cardNumber:Int?,card:TemplateCard,local:Long,enabled:Boolean,onSeek:(Long)->Unit,onFinished:()->Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text(previewClock(position),color=Lime,fontWeight=FontWeight.Bold,fontSize=13.sp)
+            Spacer(Modifier.weight(1f))
+            if(cardNumber!=null) Text(
+                if(card.audio.isNotBlank() && card.startMs>0) "카드 ${cardNumber} · 원본 ${previewClock(card.startMs+local)}"
+                else "카드 ${cardNumber} · ${previewClock(local)}",fontSize=11.sp,color=Muted)
+            Spacer(Modifier.weight(1f))
+            Text(previewClock(total),fontSize=13.sp,color=Muted)
+        }
+        Slider(value=position.toFloat().coerceIn(0f,total.coerceAtLeast(1L).toFloat()),
+            onValueChange={onSeek(it.roundToLong().coerceIn(0L,total))},
+            onValueChangeFinished=onFinished,valueRange=0f..total.coerceAtLeast(1L).toFloat(),
+            enabled=enabled,modifier=Modifier.fillMaxWidth().height(36.dp))
     }
 }
 @Composable
@@ -702,11 +775,13 @@ private fun FadeSlider(label:String,ms:Long,enabled:Boolean,onChange:(Long)->Uni
     Slider(value=ms.toFloat(),onValueChange={onChange(((it/100).roundToLong()*100).coerceIn(0L,3000L))},
         valueRange=0f..3000f,steps=29,enabled=enabled)
 }
-private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float,fadeEnabled:Boolean,onPosition:(Long)->Unit) {
+private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float,fadeEnabled:Boolean,startOffsetMs:Long,onPosition:(Long)->Unit) {
+    val offset=startOffsetMs.coerceIn(0L,c.durationMs)
+    if(offset>=c.durationMs) { onPosition(c.durationMs);return }
     if(c.audio.isBlank()) {
         val started=android.os.SystemClock.elapsedRealtime()
         while(true) {
-            val elapsed=(android.os.SystemClock.elapsedRealtime()-started).coerceAtMost(c.durationMs)
+            val elapsed=(offset+android.os.SystemClock.elapsedRealtime()-started).coerceAtMost(c.durationMs)
             onPosition(elapsed)
             if(elapsed>=c.durationMs) break
             delay(16)
@@ -717,11 +792,11 @@ private suspend fun playTemplateCard(context:android.content.Context,c:TemplateC
     try {
         player.setDataSource(context,Uri.parse(c.audio))
         val envelope=FadeEnvelope(c.durationMs,if(fadeEnabled)c.fadeInMs else 0L,if(fadeEnabled)c.fadeOutMs else 0L,volume)
-        val initial=envelope.gainAt(0)
+        val initial=envelope.gainAt(offset)
         player.setVolume(initial,initial)
         suspendCancellableCoroutine<Unit> { cont->
             player.setOnErrorListener { _,_,_->if(cont.isActive)cont.resumeWithException(IllegalStateException("음원을 재생할 수 없어."));true }
-            player.setOnPreparedListener { p->p.seekTo(c.startMs,MediaPlayer.SEEK_CLOSEST) }
+            player.setOnPreparedListener { p->p.seekTo(c.startMs+offset,MediaPlayer.SEEK_CLOSEST) }
             player.setOnSeekCompleteListener { p->if(cont.isActive){p.start();cont.resume(Unit)} }
             player.prepareAsync()
         }
@@ -734,7 +809,7 @@ private suspend fun playTemplateCard(context:android.content.Context,c:TemplateC
             onPosition(local.coerceAtMost(c.durationMs))
             val gain=envelope.gainAt(local)
             player.setVolume(gain,gain)
-            if(position>=end || (!player.isPlaying && android.os.SystemClock.elapsedRealtime()-started>500)) break
+            if(position>=end || (!player.isPlaying && android.os.SystemClock.elapsedRealtime()-started>500)) { onPosition(c.durationMs);break }
             delay(15)
         }
     } finally { player.release() }
