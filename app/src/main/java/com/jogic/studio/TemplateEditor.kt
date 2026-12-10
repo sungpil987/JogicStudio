@@ -295,7 +295,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("01 / 영상 제목",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=Muted)
-                OutlinedButton(onClick={stop();showTypography=true},enabled=!busy) { Text("글씨 크기 · 색상") }
+                OutlinedButton(onClick={stop();showTypography=true},enabled=!busy) { Text("글씨 · 폰트 설정") }
             }
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
             HorizontalDivider()
@@ -434,7 +434,34 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
 }
 @Composable
 private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var fonts by remember { mutableStateOf(FontLibrary.list(context)) }
+    var importingFont by remember { mutableStateOf(false) }
+    var fontMessage by remember { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf(TextRole.TITLE) }
+    var targetRole by rememberSaveable { mutableStateOf(TextRole.TITLE) }
+    val latestDraft by rememberUpdatedState(d)
+    val latestUpdate by rememberUpdatedState(update)
+    val fontPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) {
+            val target=targetRole
+            importingFont=true
+            fontMessage=""
+            scope.launch {
+                try {
+                    val font=withContext(Dispatchers.IO) { FontLibrary.importFont(context,uri) }
+                    fonts=withContext(Dispatchers.IO) { FontLibrary.list(context) }
+                    val latest=latestDraft
+                    val previous=latest.typography[target] ?: TextLook()
+                    latestUpdate(latest.copy(typography=latest.typography+(target to previous.copy(fontId=font.id))))
+                    fontMessage="폰트 적용 완료!"
+                } catch(e:CancellationException) { throw e }
+                catch(e:Exception) { fontMessage=e.message ?: "폰트를 읽을 수 없어." }
+                finally { importingFont=false }
+            }
+        }
+    }
     val availableRoles=if(d.style==TemplateStyle.DECODED) TextRole.entries.filter { it!=TextRole.ACCENT && it!=TextRole.META } else TextRole.entries
     val look=d.typography[role] ?: TextLook()
     var hex by remember(role,look.color) { mutableStateOf(look.color?.let { String.format(java.util.Locale.US,"%06X",it and 0xffffff) } ?: "") }
@@ -467,6 +494,29 @@ private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
                                 group.forEach { r -> FilterChip(selected=role==r,onClick={role=r},label={Text(r.label,fontSize=12.sp)}) }
                             }
                         }
+                        HorizontalDivider()
+                        Text("폰트 · ${role.label}",fontWeight=FontWeight.Bold)
+                        val activeFont=fonts.firstOrNull { it.id==look.fontId }
+                        Text(activeFont?.name ?: if(look.fontId==null)"기본 폰트" else "폰트를 찾을 수 없어 · 기본 폰트 표시 중",
+                            color=Lime,fontSize=13.sp)
+                        OutlinedButton(onClick={targetRole=role; fontPicker.launch(arrayOf("*/*"))},
+                            modifier=Modifier.fillMaxWidth(),enabled=!importingFont) { Text(if(importingFont)"폰트 불러오는 중…" else "＋ TTF / OTF 파일 불러오기") }
+                        if(importingFont) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if(fontMessage.isNotBlank()) Text(fontMessage,color=Muted,fontSize=12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected=look.fontId==null,onClick={change(look.copy(fontId=null))},label={Text("기본 폰트")})
+                            fonts.forEach { f ->
+                                FilterChip(selected=look.fontId==f.id,onClick={change(look.copy(fontId=f.id))},
+                                    label={Text(f.name,maxLines=1)})
+                            }
+                        }
+                        TextButton(onClick={
+                            update(d.copy(typography=availableRoles.associateWith { r ->
+                                (d.typography[r] ?: TextLook()).copy(fontId=look.fontId)
+                            }))
+                        },enabled=!importingFont,modifier=Modifier.fillMaxWidth()) { Text("이 폰트를 모든 글씨에 적용") }
+                        Text("폰트에 한글 글자가 없으면 한글은 기기 기본 글꼴로 표시될 수 있어.",color=Muted,fontSize=12.sp)
+                        HorizontalDivider()
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Text("크기 · ${role.label}",Modifier.weight(1f),fontWeight=FontWeight.Bold)
                             Text("${look.size}%",color=Lime,fontWeight=FontWeight.Bold)

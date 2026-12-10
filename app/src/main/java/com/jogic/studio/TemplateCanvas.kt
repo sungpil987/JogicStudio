@@ -41,7 +41,7 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
         val t=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color=look?.color ?: color
             textSize=size*(look?.size ?: 100)/100f
-            typeface=face
+            typeface=FontLibrary.typeface(context,look?.fontId) ?: face
         }
         fun layout()=StaticLayout.Builder.obtain(value,0,value.length,t,w)
             .setAlignment(if(center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
