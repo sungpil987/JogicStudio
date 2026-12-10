@@ -18,21 +18,8 @@ import androidx.media3.effect.BitmapOverlay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteOrder
-import kotlin.math.sqrt
-import kotlin.math.abs
 
-/** PCM analysis capped at the selected clip, not the whole song. Each bin represents 20 ms. */
-internal class WaveSamples(private val levels:FloatArray) {
-    fun at(ms:Long):Float {
-        if(ms<0 || levels.isEmpty()) return 0f
-        val p=ms/20f
-        val i=p.toInt()
-        if(i !in levels.indices) return 0f
-        val next=levels.getOrElse(i+1){levels[i]}
-        return levels[i]+(next-levels[i])*(p-i)
-    }
-    companion object { val EMPTY=WaveSamples(FloatArray(0)) }
-}
+/** PCM analysis of only the selected audio clip. */
 internal object WaveAnalyzer {
     private val cache=LruCache<String,WaveSamples>(40)
     suspend fun read(context:Context,card:TemplateCard):WaveSamples {
@@ -61,10 +48,9 @@ internal object WaveAnalyzer {
             decoder=codec
             codec.configure(format,null,null,0)
             codec.start()
-            val size=(card.durationMs/20L+2).toInt()
-            val sums=DoubleArray(size)
+            val size=(card.durationMs*SPECTRUM_RATE/1000L+2).toInt()
+            val signal=FloatArray(size)
             val counts=IntArray(size)
-            val peaks=FloatArray(size)
             var rate=format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels=format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var encoding=AudioFormat.ENCODING_PCM_16BIT
@@ -106,20 +92,18 @@ internal object WaveAnalyzer {
                                 var frame=0L
                                 while(pcm.remaining()>=sampleBytes*channels) {
                                     val t=info.presentationTimeUs+frame*1000000L/rate
-                                    var mean=0.0
-                                    var peak=0f
+                                    var mono=0f
                                     repeat(channels) {
                                         val value=when(encoding) {
                                             AudioFormat.ENCODING_PCM_FLOAT -> pcm.float
                                             AudioFormat.ENCODING_PCM_8BIT -> ((pcm.get().toInt() and 255)-128)/128f
                                             else -> pcm.short/32768f
                                         }.let { if(it.isFinite()) it.coerceIn(-1f,1f) else 0f }
-                                        mean+=value.toDouble()*value
-                                        peak=maxOf(peak,abs(value))
+                                        mono+=value
                                     }
                                     if(t>=start && t<end) {
-                                        val bin=((t-start)/20000L).toInt()
-                                        if(bin in sums.indices) { sums[bin]+=mean/channels;counts[bin]++;peaks[bin]=maxOf(peaks[bin],peak) }
+                                        val pos=((t-start)*SPECTRUM_RATE/1000000L).toInt()
+                                        if(pos in signal.indices) { signal[pos]+=mono/channels;counts[pos]++ }
                                     }
                                     frame++
                                 }
@@ -130,11 +114,14 @@ internal object WaveAnalyzer {
                     }
                 }
             }
-            val raw=FloatArray(size) { i -> if(counts[i]==0) 0f else (sqrt(sums[i]/counts[i]).toFloat()*0.75f+peaks[i]*0.25f).coerceIn(0f,1f) }
-            // Gentle compression and bounded normalization keep quiet recordings readable.
-            val sorted=raw.filter { it>0f }.sorted()
-            val reference=sorted.getOrElse((sorted.size*0.95f).toInt().coerceAtMost(sorted.lastIndex)) { 0f }.coerceAtLeast(0.12f)
-            return WaveSamples(FloatArray(size) { i -> sqrt((raw[i]/reference).coerceIn(0f,1f)) })
+            // Fill resampling gaps when the source rate is below the analysis rate.
+            var previous=0f
+            for(i in signal.indices) {
+                if(counts[i]>0) { signal[i]/=counts[i];previous=signal[i] }
+                else signal[i]=previous
+            }
+            val coroutine=currentCoroutineContext()
+            return SpectrumAnalyzer(signal).analyze(card.durationMs) { coroutine.ensureActive() }
         } finally {
             decoder?.let { runCatching { it.stop() };it.release() }
             extractor.release()
@@ -148,17 +135,17 @@ internal class WavePainter(private val tint:Int) {
     fun draw(canvas:Canvas,samples:WaveSamples,localMs:Long,card:TemplateCard,fade:Boolean,volume:Float) {
         if(card.audio.isBlank()) return
         val gain=FadeEnvelope(card.durationMs,if(fade)card.fadeInMs else 0L,if(fade)card.fadeOutMs else 0L,volume).gainAt(localMs)
-        val bars=48
+        val bars=SPECTRUM_BANDS*2
         val step=840f/bars
         paint.color=tint
         for(i in 0 until bars) {
-            // A moving 0.72-second window, ending at the audible playhead.
-            val t=localMs-(bars-1-i)*15L
-            val level=samples.at(t)*gain
-            val h=3f+level*61f
-            paint.alpha=180+(75*i/(bars-1))
+            // Bass in the center, treble toward both edges. Each bar stays anchored.
+            val band=if(i<SPECTRUM_BANDS) SPECTRUM_BANDS-1-i else i-SPECTRUM_BANDS
+            val level=samples.at(localMs,band)*gain
+            val h=4f+level*76f
+            paint.alpha=255
             val x=65f+i*step+3f
-            canvas.drawRoundRect(x,1856f-h/2f,x+step-6f,1856f+h/2f,4f,4f,paint)
+            canvas.drawRoundRect(x,1865f-h/2f,x+step-6f,1865f+h/2f,4f,4f,paint)
         }
     }
 }
