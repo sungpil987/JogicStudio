@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -194,6 +195,8 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var playback by remember { mutableStateOf<Job?>(null) }
     var videoPlaying by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
+    var exportProgress by remember { mutableStateOf<ExportProgress?>(null) }
+    var cancellingExport by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var playheadMs by rememberSaveable { mutableLongStateOf(0L) }
     var videoStartMs by remember { mutableLongStateOf(0L) }
@@ -364,17 +367,22 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         if(mode!=null && timeline.global(index,playheadMs)<timeline.total) startPreview(mode)
     }
     fun export() {
+        if(job!=null||importing) return
         stop()
-        job=scope.launch {
+        cancellingExport=false
+        exportProgress=ExportProgress("영상 준비 중…",0)
+        job=scope.launch(start=CoroutineStart.LAZY) {
             try {
-                status="템플릿 화면 생성 중…"
+                status=""
                 output?.parentFile?.deleteRecursively();output=null
-                output=exportTemplate(ctx,d) { status=it }
-                status="영상 생성 완료! 이제 저장하면 돼."
+                val result=exportTemplate(ctx,d) { exportProgress=it }
+                output=result.file
+                status="영상 생성 완료! ${result.resolution.label} · 저장 버튼을 눌러줘."
             } catch(e:CancellationException) { status="영상 생성을 취소했어.";throw e }
             catch(e:Exception) { status=e.message?:"영상 생성에 실패했어." }
-            finally { job=null }
+            finally { exportProgress=null;cancellingExport=false;job=null }
         }
+        job?.start()
     }
     fun saveGallery() {
         val f=output?:return
@@ -581,10 +589,34 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 OutlinedButton(onClick={savePicker.launch("JOGIC_${d.style.name}_${d.episode}.mp4")},enabled=!busy,modifier=Modifier.weight(1f)) { Text("파일로 저장") }
             }
         } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&(if(d.style.isVideo)card.video.isNotBlank() else d.totalMs<=59000)) {
-            Text(if(busy)"처리 중…" else "MP4 만들기 · ${templateSeconds(d.totalMs)}초")
+            Text(if(busy)"처리 중…" else "MP4 내보내기 · ${templateSeconds(d.totalMs)}초")
         }
-        if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
+
     }
+    }
+    exportProgress?.let { progress ->
+        AlertDialog(
+            onDismissRequest={},
+            properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false),
+            title={ Text(if(cancellingExport)"내보내기 취소 중…" else "내보내는 중…",fontWeight=FontWeight.Black) },
+            text={
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(progress.message,color=Muted)
+                    val percent=progress.percent
+                    if(percent!=null) {
+                        Text("$percent%",fontSize=36.sp,color=Lime,fontWeight=FontWeight.Black)
+                        LinearProgressIndicator(progress={percent/100f},modifier=Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("진행률 확인 중",fontSize=12.sp,color=Muted)
+                    }
+                    Text("내보내기가 끝날 때까지 앱을 닫지 마.",fontSize=12.sp,color=Muted)
+                }
+            },
+            confirmButton={
+                TextButton(onClick={cancellingExport=true;job?.cancel()},enabled=!cancellingExport) { Text("취소") }
+            }
+        )
     }
     if(showTypography) {
         TypographyScreen(d,i,{change(it)},{showTypography=false},modifier)

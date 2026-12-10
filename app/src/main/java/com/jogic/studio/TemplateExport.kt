@@ -3,6 +3,8 @@ package com.jogic.studio
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -20,15 +22,18 @@ import java.nio.ByteOrder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal data class ExportProgress(val message:String,val percent:Int?=null)
+internal data class ExportedTemplate(val file:File,val resolution:ExportResolution)
+
 @OptIn(UnstableApi::class)
-internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress:(String)->Unit):File {
+internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress:(ExportProgress)->Unit):ExportedTemplate {
     draft.validate()
     val root=java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(),"jogic-template-").toFile()
     val output=File(root,"short.mp4")
     var complete=false
     var videoOverlay:Bitmap?=null
     try {
-        if(draft.waveform && draft.cards.any { it.audio.isNotBlank() }) progress("오디오 파형과 템플릿 준비 중…")
+        progress(ExportProgress(if(draft.waveform && draft.cards.any { it.audio.isNotBlank() }) "오디오 파형과 템플릿 준비 중…" else "영상 및 템플릿 준비 중…",0))
         val composition=withContext(Dispatchers.IO) {
             if(draft.style.isVideo) {
                 val card=draft.cards.single()
@@ -88,40 +93,82 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
             }
             builder.build()
         }
-        progress("1080 × 1920 영상 인코딩 중…")
+        progress(ExportProgress("영상 인코딩 준비 중…",0))
         withContext(Dispatchers.Main.immediate) {
-            suspendCancellableCoroutine<Unit> { continuation ->
-                val transformer=Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .addListener(object:Transformer.Listener {
-                        override fun onCompleted(composition:Composition,exportResult:ExportResult) {
-                            if(continuation.isActive) continuation.resume(Unit)
+            val handler=Handler(Looper.getMainLooper())
+            var encoderFinished=false
+            var transformer:Transformer?=null
+            var poll:Runnable?=null
+            try {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    val encoder=Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        .addListener(object:Transformer.Listener {
+                            override fun onCompleted(composition:Composition,exportResult:ExportResult) {
+                                encoderFinished=true
+                                if(continuation.isActive) continuation.resume(Unit)
+                            }
+                            override fun onError(composition:Composition,exportResult:ExportResult,exportException:ExportException) {
+                                encoderFinished=true
+                                if(continuation.isActive) continuation.resumeWithException(IllegalStateException("영상 생성 실패: ${exportException.errorCodeName}",exportException))
+                            }
+                        }).build()
+                    transformer=encoder
+                    val holder=ProgressHolder()
+                    var last=0
+                    poll=object:Runnable {
+                        override fun run() {
+                            if(!continuation.isActive || encoderFinished) return
+                            try {
+                                val state=encoder.getProgress(holder)
+                                if(state==Transformer.PROGRESS_STATE_AVAILABLE) {
+                                    last=maxOf(last,holder.progress.coerceIn(0,99))
+                                    progress(ExportProgress("영상 인코딩 중…",last))
+                                } else if(last==0) {
+                                    progress(ExportProgress("영상 인코딩 중…"))
+                                }
+                                handler.postDelayed(this,200)
+                            } catch(e:Exception) {
+                                if(continuation.isActive) continuation.resumeWithException(e)
+                            }
                         }
-                        override fun onError(composition:Composition,exportResult:ExportResult,exportException:ExportException) {
-                            if(continuation.isActive) continuation.resumeWithException(IllegalStateException("영상 생성 실패: ${exportException.errorCodeName}",exportException))
-                        }
-                    }).build()
-                continuation.invokeOnCancellation {
-                    android.os.Handler(transformer.applicationLooper).postAtFrontOfQueue { transformer.cancel() }
+                    }
+                    try {
+                        encoder.start(composition,output.absolutePath)
+                        poll?.let { handler.post(it) }
+                    } catch(e:Exception) {
+                        if(continuation.isActive) continuation.resumeWithException(e)
+                    }
                 }
-                try { transformer.start(composition,output.absolutePath) }
-                catch(e:Exception) { if(continuation.isActive) continuation.resumeWithException(e) }
+            } finally {
+                poll?.let { handler.removeCallbacks(it) }
+                // Still on the application looper: stop the encoder before deleting its output.
+                if(!encoderFinished) transformer?.cancel()
             }
         }
-        withContext(Dispatchers.IO) {
+        progress(ExportProgress("영상 해상도와 음원 확인 중…",99))
+        val resolution=withContext(Dispatchers.IO) {
             val m=android.media.MediaMetadataRetriever()
             try {
                 m.setDataSource(output.absolutePath)
                 fun get(key:Int)=m.extractMetadata(key)
-                require(output.length()>0 && get(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)=="1080" &&
-                    get(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)=="1920") { "영상 해상도가 올바르지 않아." }
+                require(output.length()>0 && get(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)=="yes") { "내보낸 영상 파일이 비어 있거나 영상 트랙이 없어." }
+                val width=get(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val height=get(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                val rotation=get(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val display=ExportResolution.fromEncoded(width,height,rotation)
+                require(display.isPortrait9x16) {
+                    "영상 해상도 오류: 표시 ${display.label} / 인코딩 ${width}×${height}, 회전 ${rotation}°. 9:16 영상이 필요해."
+                }
                 val length=get(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
-                require(kotlin.math.abs(length-draft.totalMs)<=200) { "영상 길이가 맞지 않아." }
+                require(kotlin.math.abs(length-draft.totalMs)<=200) { "영상 길이가 맞지 않아. 예상 ${draft.totalMs}ms / 실제 ${length}ms" }
                 if(draft.cards.any { it.audio.isNotBlank() || (draft.style.isVideo && it.videoHasAudio) }) require(get(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes") { "음원이 누락되었어." }
+                display
             } finally { m.release() }
         }
+        progress(ExportProgress("내보내기 완료 · ${resolution.label}",100))
         complete=true
-        return output
+        return ExportedTemplate(output,resolution)
     } finally {
         videoOverlay?.recycle()
         if(!complete) root.deleteRecursively()
