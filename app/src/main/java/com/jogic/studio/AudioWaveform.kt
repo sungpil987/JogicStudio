@@ -17,18 +17,24 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.ByteOrder
 
 /** PCM analysis of only the selected audio clip. */
 internal object WaveAnalyzer {
     private val cache=LruCache<String,WaveSamples>(40)
+    private val decodeLock=Mutex()
     suspend fun read(context:Context,card:TemplateCard):WaveSamples {
         if(card.audio.isBlank()) return WaveSamples.EMPTY
         val key="${card.audio}|${card.startMs}|${card.durationMs}"
         synchronized(cache) { cache.get(key) }?.let { return it }
-        val result=decode(context,card)
-        synchronized(cache) { cache.put(key,result) }
-        return result
+        return decodeLock.withLock {
+            synchronized(cache) { cache.get(key) }?.let { return@withLock it }
+            val result=decode(context,card)
+            synchronized(cache) { cache.put(key,result) }
+            result
+        }
     }
     private suspend fun decode(context:Context,card:TemplateCard):WaveSamples {
         val extractor=MediaExtractor()

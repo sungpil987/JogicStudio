@@ -66,7 +66,7 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                 finally { bitmap.recycle() }
                 val media=MediaItem.Builder().setUri(Uri.fromFile(img)).setMimeType(MimeTypes.IMAGE_PNG)
                     .setImageDurationMs(card.durationMs).build()
-                visual.add(EditedMediaItem.Builder(media).setFrameRate(30).build())
+                if(draft.style!=TemplateStyle.PICKS) visual.add(EditedMediaItem.Builder(media).setFrameRate(30).build())
                 if(hasMusic) {
                     val source=if(card.audio.isBlank()) {
                         val silence=File(root,"silence-$i.wav")
@@ -85,6 +85,11 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                     }
                     audio.add(builder.build())
                 }
+            }
+            if(draft.style==TemplateStyle.PICKS) {
+                val media=MediaItem.Builder().setUri(Uri.fromFile(picksFiles.first())).setMimeType(MimeTypes.IMAGE_PNG)
+                    .setImageDurationMs(draft.totalMs).build()
+                visual.add(EditedMediaItem.Builder(media).setFrameRate(30).build())
             }
             val seq=mutableListOf(EditedMediaItemSequence.Builder(visual).build())
             if(audio.isNotEmpty()) seq.add(EditedMediaItemSequence.Builder(audio).build())

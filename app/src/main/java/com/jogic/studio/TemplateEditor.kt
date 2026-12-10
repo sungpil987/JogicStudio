@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.collect
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -140,8 +142,8 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
 }
 @Composable
 internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,videoStartMs:Long=0L,videoGeneration:Int=0,onVideoPosition:(Long)->Unit={},onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
-    if(draft.style==TemplateStyle.PICKS && playheadMs!=null) {
-        PicksMotionPreview(draft,index,playheadMs,modifier,renderWidth)
+    if(draft.style==TemplateStyle.PICKS) {
+        PicksMotionPreview(draft,index,playheadMs ?: if(index==0) PicksMotion.introEnd(draft.cards[0].durationMs) else 0L,modifier,renderWidth)
         return
     }
     val context=LocalContext.current
@@ -190,15 +192,45 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
     val context=LocalContext.current
     val width=renderWidth.coerceAtMost(720)
     var bodies by remember(draft,width) { mutableStateOf<List<Bitmap?>>(emptyList()) }
-    var waves by remember(draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) },draft.waveform) { mutableStateOf<List<WaveSamples>>(emptyList()) }
+    val audioKeys=draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) }
+    val videoKeys=draft.cards.map { it.coverVideo to it.coverVideoMs }
+    var waves by remember(audioKeys,draft.waveform) { mutableStateOf<Map<Int,WaveSamples>>(emptyMap()) }
+    var videos by remember(videoKeys) { mutableStateOf<Map<Int,Bitmap>>(emptyMap()) }
+    val currentIndex by rememberUpdatedState(index)
+    val currentTime by rememberUpdatedState(localMs)
     LaunchedEffect(draft,width) {
         bodies=withContext(Dispatchers.IO) { draft.cards.indices.map { runCatching { renderTemplate(context,draft,it,width,picksBodyOnly=true) }.getOrNull() } }
     }
-    LaunchedEffect(draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) },draft.waveform) {
+    LaunchedEffect(audioKeys,draft.waveform) {
         if(draft.waveform) {
-            try { waves=withContext(Dispatchers.IO) { draft.cards.map { WaveAnalyzer.read(context,it) } } }
-            catch(e:CancellationException) { throw e }
-            catch(_:Exception) { waves=emptyList() }
+            for((n,card) in draft.cards.withIndex()) {
+                try {
+                    val samples=withContext(Dispatchers.IO) { WaveAnalyzer.read(context,card) }
+                    waves=waves+(n to samples)
+                } catch(e:CancellationException) { throw e }
+                catch(_:Exception) { waves=waves+(n to WaveSamples.EMPTY) }
+            }
+        }
+    }
+    LaunchedEffect(videoKeys) {
+        if(videoKeys.none { it.first.isNotBlank() }) return@LaunchedEffect
+        val readers=mutableMapOf<Int,CoverVideoFrames>()
+        try {
+            snapshotFlow { currentIndex to (currentTime/66L*66L) }.conflate().collect { (n,ms) ->
+                val frames=withContext(Dispatchers.IO) {
+                    val needed=listOf(n,n+1).filter { it in videoKeys.indices && videoKeys[it].first.isNotBlank() }
+                    readers.keys.filter { it !in needed }.forEach { readers.remove(it)?.close() }
+                    needed.mapNotNull { which ->
+                        val (uri,length)=videoKeys[which]
+                        val reader=readers.getOrPut(which) { CoverVideoFrames(context,Uri.parse(uri),length,360) }
+                        val frame=runCatching { reader.frame(if(which==n)ms else 0L) }.getOrNull()
+                        frame?.let { which to it }
+                    }.toMap()
+                }
+                videos=frames
+            }
+        } finally {
+            withContext(NonCancellable+Dispatchers.IO) { readers.values.forEach { it.close() } }
         }
     }
     val painter=remember(draft) { PicksMotionPainter(context,draft) }
@@ -210,7 +242,7 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
             c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
             c.scale(scale,scale)
             c.clipRect(0f,0f,1080f,1920f)
-            painter.draw(c,index,localMs,{ bodies.getOrNull(it) }) { waves.getOrNull(it) }
+            painter.draw(c,index,localMs,{ bodies.getOrNull(it) },{ n,_->videos[n] }) { waves[it] }
             c.restore()
         }
     }
@@ -285,8 +317,30 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         if(uri!=null) try {
             ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val old=latest.cards[target]
-            patch(target,old.copy(cover=uri.toString()))
+            patch(target,old.copy(cover=uri.toString(),coverVideo="",coverVideoName="",coverVideoMs=0L))
         } catch(e:Exception) { status="이미지를 불러올 수 없어. 다시 골라줘." }
+    }
+    val coverVideoPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) {
+            importing=true
+            val picked=target
+            scope.launch {
+                try {
+                    val (name,info)=withContext(Dispatchers.IO) {
+                        val metadata=videoInfo(ctx,uri)
+                        val name=ctx.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
+                            ?.use { if(it.moveToFirst())it.getString(0) else null } ?: "선택한 동영상"
+                        ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        name to metadata
+                    }
+                    val old=latest.cards[picked]
+                    patch(picked,old.copy(coverVideo=uri.toString(),coverVideoName=name,coverVideoMs=info.durationMs))
+                    if(picked==0)playheadMs=PicksMotion.introEnd(old.durationMs)
+                } catch(e:CancellationException) { throw e }
+                catch(e:Exception) { status=e.message ?: "앨범 커버 영상을 읽을 수 없어." }
+                finally { importing=false }
+            }
+        }
     }
     val audioPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
         if(uri!=null) {
@@ -579,6 +633,16 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             OutlinedTextField(card.detail,{patch(i,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
             }
             OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
+            if(d.style==TemplateStyle.PICKS) {
+                OutlinedButton(onClick={stop();target=i;coverVideoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                    Text(if(card.coverVideo.isBlank())"앨범 커버 대신 영상 넣기" else "커버 영상 변경")
+                }
+                if(card.coverVideo.isNotBlank()) {
+                    Text(card.coverVideoName,fontWeight=FontWeight.Bold,maxLines=2)
+                    Text("정사각형 중앙 채움 · 음소거 · 짧은 영상은 반복 재생",fontSize=12.sp,color=Muted)
+                    TextButton(onClick={patch(i,card.copy(coverVideo="",coverVideoName="",coverVideoMs=0L))},enabled=!busy) { Text("영상 제거 / 기존 사진으로 돌아가기") }
+                }
+            }
             OutlinedButton(onClick={stop();target=i;audioPicker.launch(arrayOf("audio/*","video/mp4"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text(if(card.audio.isBlank())"음악 파일 선택" else "음악 파일 변경")}
             if(card.audio.isNotBlank()) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {

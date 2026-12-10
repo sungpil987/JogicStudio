@@ -143,13 +143,15 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank() || d.renderedSlot(i,TextSlot.HEADER_META).isNotBlank())
                     line(65f,190f,840f,0xff555555.toInt())
                 if(!picksBodyOnly) picksTitle(d,1f)
-                cover(a.cover,65f,480f,840f,840f,tint)
+                if(a.coverVideo.isBlank()) cover(a.cover,65f,480f,840f,840f,tint) else rect(65f,480f,840f,840f,0xff111111.toInt())
                 text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
                 text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
                 text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
                 text(d.renderedSlot(i,TextSlot.DETAIL),65f,1580f,840,35f,gray,2,role=TextRole.DETAIL,maxHeight=95)
-                line(65f,1680f,840f,0xff555555.toInt())
-                line(65f,1680f,840f*(i+1)/d.cards.size,tint,8f)
+                if(!picksBodyOnly) {
+                    round(65f,1680f,840f,8f,4f,0xff484848.toInt())
+                    circle(65f,1684f,8f,tint)
+                }
                 text(d.renderedSlot(i,TextSlot.FOOTER),65f,1715f,840,32f,gray,role=TextRole.META,maxHeight=100)
             }
             TemplateStyle.DECODED -> {
