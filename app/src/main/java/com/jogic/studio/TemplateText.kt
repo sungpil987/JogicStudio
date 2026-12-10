@@ -25,20 +25,22 @@ internal fun TemplateStyle.editableTextSlots():List<TextSlot> = when(this) {
     else -> emptyList() // VINYL retains its 3.19 settings; retired styles retain legacy renderers.
 }
 
-internal data class SlotSettings(val values:Map<TextSlot,String> = emptyMap(),val hidden:Set<TextSlot> = emptySet()) {
+internal data class SlotSettings(val values:Map<TextSlot,String> = emptyMap(),val hidden:Set<TextSlot> = emptySet(),val shown:Set<TextSlot> = emptySet()) {
     fun withValue(slot:TextSlot,value:String?)=copy(values=if(value==null)values-slot else values+(slot to value))
-    fun withVisibility(slot:TextSlot,visible:Boolean)=copy(hidden=if(visible)hidden-slot else hidden+slot)
+    fun withVisibility(slot:TextSlot,visible:Boolean)=copy(hidden=if(visible)hidden-slot else hidden+slot,shown=if(visible)shown+slot else shown-slot)
     fun json()=JSONObject().apply {
         put("values",JSONObject().apply { values.forEach { (slot,value)->put(slot.name,value) } })
         put("hidden",JSONObject().apply { hidden.forEach { put(it.name,true) } })
+        put("shown",JSONObject().apply { shown.forEach { put(it.name,true) } })
     }
     companion object {
         fun read(j:JSONObject?):SlotSettings {
             val values=j?.optJSONObject("values")
             val hidden=j?.optJSONObject("hidden")
+            val shown=j?.optJSONObject("shown")
             return SlotSettings(TextSlot.entries.mapNotNull { slot->
                 if(values!=null && values.has(slot.name) && !values.isNull(slot.name)) slot to values.optString(slot.name) else null
-            }.toMap(),TextSlot.entries.filter { hidden?.optBoolean(it.name)==true }.toSet())
+            }.toMap(),TextSlot.entries.filter { hidden?.optBoolean(it.name)==true }.toSet(),TextSlot.entries.filter { shown?.optBoolean(it.name)==true }.toSet())
         }
     }
 }
@@ -81,8 +83,15 @@ internal fun TemplateDraft.slotValue(index:Int,slot:TextSlot):String {
         TextSlot.DETAIL -> card.detail
     }
 }
-internal fun TemplateDraft.slotVisible(index:Int,slot:TextSlot):Boolean =
-    if(style.isCustom && slot.layer!=null) custom.box(slot.layer).visible else slot !in slotSettings(index,slot).hidden
+internal fun TemplateDraft.slotVisible(index:Int,slot:TextSlot):Boolean {
+    if(style.isCustom && slot.layer!=null) return custom.box(slot.layer).visible
+    val settings=slotSettings(index,slot)
+    if(slot in settings.hidden) return false
+    if(style==TemplateStyle.PICKS && slot in listOf(TextSlot.BRAND,TextSlot.HEADER_META,TextSlot.FOOTER)) {
+        return slot in settings.shown || slot in settings.values
+    }
+    return true
+}
 internal fun TemplateDraft.renderedSlot(index:Int,slot:TextSlot)=if(slotVisible(index,slot))slotValue(index,slot) else ""
 
 private fun TemplateDraft.withTextCard(index:Int,c:TemplateCard)=copy(cards=cards.mapIndexed { i,old->if(i==index)c else old })

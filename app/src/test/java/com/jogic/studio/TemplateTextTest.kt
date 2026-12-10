@@ -27,7 +27,8 @@ class TemplateTextTest {
     @Test fun distinctMetaAndAccentSlotsDoNotOverwriteEachOther() {
         val picks=TemplateDraft(style=TemplateStyle.PICKS,episode="007")
         val edited=picks.withSlotValue(0,TextSlot.HEADER_META,"ISSUE 8").withSlotValue(0,TextSlot.MARK,"1st")
-        assertEquals("CURATED BY JOGIC",edited.renderedSlot(0,TextSlot.FOOTER))
+        assertEquals("CURATED BY JOGIC",edited.slotValue(0,TextSlot.FOOTER))
+        assertEquals("",edited.renderedSlot(0,TextSlot.FOOTER))
         assertEquals("02.",edited.renderedSlot(1,TextSlot.MARK))
         assertEquals("ISSUE 8",edited.renderedSlot(1,TextSlot.HEADER_META))
         val vs=TemplateDraft(style=TemplateStyle.VS)

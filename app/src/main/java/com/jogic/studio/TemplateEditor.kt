@@ -140,6 +140,10 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
 }
 @Composable
 internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,videoStartMs:Long=0L,videoGeneration:Int=0,onVideoPosition:(Long)->Unit={},onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
+    if(draft.style==TemplateStyle.PICKS && playheadMs!=null) {
+        PicksMotionPreview(draft,index,playheadMs,modifier,renderWidth)
+        return
+    }
     val context=LocalContext.current
     val card=draft.cards[index]
     val customVideo=draft.style==TemplateStyle.VIDEO_CUSTOM && card.video.isNotBlank()
@@ -181,6 +185,37 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
         }
     }
 }
+@Composable
+private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifier:Modifier,renderWidth:Int) {
+    val context=LocalContext.current
+    val width=renderWidth.coerceAtMost(720)
+    var bodies by remember(draft,width) { mutableStateOf<List<Bitmap?>>(emptyList()) }
+    var waves by remember(draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) },draft.waveform) { mutableStateOf<List<WaveSamples>>(emptyList()) }
+    LaunchedEffect(draft,width) {
+        bodies=withContext(Dispatchers.IO) { draft.cards.indices.map { runCatching { renderTemplate(context,draft,it,width,picksBodyOnly=true) }.getOrNull() } }
+    }
+    LaunchedEffect(draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) },draft.waveform) {
+        if(draft.waveform) {
+            try { waves=withContext(Dispatchers.IO) { draft.cards.map { WaveAnalyzer.read(context,it) } } }
+            catch(e:CancellationException) { throw e }
+            catch(_:Exception) { waves=emptyList() }
+        }
+    }
+    val painter=remember(draft) { PicksMotionPainter(context,draft) }
+    Box(modifier.background(Color(PicksMotion.BACKGROUND)),contentAlignment=Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val c=drawContext.canvas.nativeCanvas
+            val scale=minOf(size.width/1080f,size.height/1920f)
+            c.save()
+            c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
+            c.scale(scale,scale)
+            c.clipRect(0f,0f,1080f,1920f)
+            painter.draw(c,index,localMs,{ bodies.getOrNull(it) }) { waves.getOrNull(it) }
+            c.restore()
+        }
+    }
+}
+
 private fun templateSeconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
 
 @Composable
@@ -431,6 +466,10 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { stop();expandedPreview=true },renderWidth=720,playheadMs=playheadMs.coerceIn(0L,card.durationMs),videoPlaying=videoPlaying,videoStartMs=videoStartMs,videoGeneration=viewGeneration,onVideoPosition=videoPosition,onVideoDone=videoDone,onVideoError=videoError)
         }
             PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
+            if(d.style==TemplateStyle.PICKS && i==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                TextButton(onClick={stop();playheadMs=0L},enabled=!busy) { Text("인트로 보기") }
+                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text("${d.cards.size}위 카드 보기") }
+            }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
                 else {

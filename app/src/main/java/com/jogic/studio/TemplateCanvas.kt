@@ -10,13 +10,13 @@ import android.text.TextUtils
 import kotlin.math.max
 
 /** All previews and exports use the same 1080x1920 layout, scaled to the requested size. */
-internal fun renderTemplate(context: Context, draft: TemplateDraft, index: Int, width: Int = 1080, videoOverlay:Boolean = false): Bitmap {
+internal fun renderTemplate(context: Context, draft: TemplateDraft, index: Int, width: Int = 1080, videoOverlay:Boolean = false,picksBodyOnly:Boolean=false): Bitmap {
     val bmp = Bitmap.createBitmap(width, width * 16 / 9, Bitmap.Config.ARGB_8888)
     try {
         val canvas = Canvas(bmp)
         val scale = width / 1080f
         canvas.scale(scale, scale)
-        TemplatePainter(context,canvas).render(draft,index,videoOverlay)
+        TemplatePainter(context,canvas).render(draft,index,videoOverlay,picksBodyOnly)
         return bmp
     } catch (e: Exception) { bmp.recycle(); throw e }
 }
@@ -39,7 +39,7 @@ internal fun decodeTemplateImage(context:Context,uri:Uri):Bitmap {
         }
 }
 
-private class TemplatePainter(val context: Context,val c: Canvas) {
+internal class TemplatePainter(val context: Context,val c: Canvas) {
     private var typography:Map<TextRole,TextLook> = emptyMap()
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val white = 0xfff8f7f4.toInt()
@@ -59,7 +59,7 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
     private fun line(x:Float,y:Float,w:Float,color:Int, h:Float=3f) = rect(x,y,w,h,color)
     private fun text(value:String,x:Float,y:Float,w:Int,size:Float,color:Int,
                      lines:Int=1,face:Typeface=Typeface.DEFAULT,center:Boolean=false,
-                     role:TextRole?=null,maxHeight:Int=Int.MAX_VALUE):Float {
+                     role:TextRole?=null,maxHeight:Int=Int.MAX_VALUE,centerFraction:Float=0f,verticalCenterFraction:Float=0f):Float {
         if(value.isBlank()) return y
         val look=role?.let { typography[it] }
         val t=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -73,7 +73,9 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
         var l=layout()
         // Respect the template's reserved text area even when a larger size is requested.
         while(l.height>maxHeight && t.textSize>16f) { t.textSize*=0.95f; l=layout() }
-        c.save(); c.translate(x,y); c.clipRect(0f,0f,w.toFloat(),maxHeight.toFloat()); l.draw(c); c.restore()
+        val contentWidth=(0 until l.lineCount).maxOfOrNull { l.getLineMax(it) } ?: 0f
+        c.save(); c.translate(x+(w-contentWidth).coerceAtLeast(0f)*centerFraction/2f,y-l.height*verticalCenterFraction/2f)
+        c.clipRect(0f,0f,w.toFloat(),maxHeight.toFloat()); l.draw(c); c.restore()
         return y+l.height
     }
     private fun cover(uri:String,x:Float,y:Float,w:Float,h:Float,tint:Int) {
@@ -93,7 +95,17 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
             c.drawBitmap(image,Rect(left,top,left+sw,top+sh),RectF(x,y,x+w,y+h),p)
         } finally { image.recycle() }
     }
-    fun render(d:TemplateDraft,i:Int,videoOverlay:Boolean = false) {
+    fun picksTitle(d:TemplateDraft,progress:Float) {
+        typography=d.typography
+        val t=progress.coerceIn(0f,1f)
+        val hasHeader=d.renderedSlot(0,TextSlot.BRAND).isNotBlank() || d.renderedSlot(0,TextSlot.HEADER_META).isNotBlank()
+        val settledY=if(hasHeader)235f else 115f
+        val width=(950f+(840f-950f)*t).toInt()
+        val y=960f+(settledY-960f)*t
+        text(d.renderedSlot(0,TextSlot.TITLE),65f,y,width,110f-18f*t,white,2,heavy,
+            role=TextRole.TITLE,maxHeight=230,centerFraction=1f-t,verticalCenterFraction=1f-t)
+    }
+    fun render(d:TemplateDraft,i:Int,videoOverlay:Boolean = false,picksBodyOnly:Boolean=false) {
         typography=d.typography
         val a=d.cards[i]
         val tint=d.style.accent
@@ -125,11 +137,12 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 text(d.renderedSlot(i,TextSlot.FOOTER),65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=50)
             }
             TemplateStyle.PICKS -> {
-                c.drawColor(0xff141414.toInt())
+                c.drawColor(PicksMotion.BACKGROUND)
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,440,58f,white,face=heavy,role=TextRole.BRAND,maxHeight=80)
                 text(d.renderedSlot(i,TextSlot.HEADER_META),590f,122f,310,32f,gray,face=heavy,role=TextRole.META,maxHeight=60)
-                line(65f,190f,840f,0xff555555.toInt())
-                text(d.renderedSlot(i,TextSlot.TITLE),65f,235f,840,92f,white,2,heavy,role=TextRole.TITLE,maxHeight=230)
+                if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank() || d.renderedSlot(i,TextSlot.HEADER_META).isNotBlank())
+                    line(65f,190f,840f,0xff555555.toInt())
+                if(!picksBodyOnly) picksTitle(d,1f)
                 cover(a.cover,65f,480f,840f,840f,tint)
                 text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
                 text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)

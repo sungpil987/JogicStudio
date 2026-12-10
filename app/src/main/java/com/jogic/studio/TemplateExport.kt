@@ -32,6 +32,7 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
     val output=File(root,"short.mp4")
     var complete=false
     var videoOverlay:Bitmap?=null
+    var picksOverlay:PicksMotionOverlay?=null
     try {
         progress(ExportProgress(if(draft.waveform && draft.cards.any { it.audio.isNotBlank() }) "오디오 파형과 템플릿 준비 중…" else "영상 및 템플릿 준비 중…",0))
         val composition=withContext(Dispatchers.IO) {
@@ -48,6 +49,7 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                 return@withContext Composition.Builder(listOf(EditedMediaItemSequence.Builder(listOf(item)).build())).build()
             }
             val visual=mutableListOf<EditedMediaItem>()
+            val picksFiles=mutableListOf<File>()
             val audio=mutableListOf<EditedMediaItem>()
             val hasMusic=draft.cards.any { it.audio.isNotBlank() }
             draft.cards.forEachIndexed { i,card ->
@@ -58,7 +60,8 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                     }
                 }
                 val img=File(root,"card-$i.png")
-                val bitmap=renderTemplate(context,draft,i)
+                val bitmap=renderTemplate(context,draft,i,picksBodyOnly=draft.style==TemplateStyle.PICKS)
+                if(draft.style==TemplateStyle.PICKS) picksFiles.add(img)
                 try { img.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) } }
                 finally { bitmap.recycle() }
                 val media=MediaItem.Builder().setUri(Uri.fromFile(img)).setMimeType(MimeTypes.IMAGE_PNG)
@@ -86,7 +89,12 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
             val seq=mutableListOf(EditedMediaItemSequence.Builder(visual).build())
             if(audio.isNotEmpty()) seq.add(EditedMediaItemSequence.Builder(audio).build())
             val builder=Composition.Builder(seq)
-            if(draft.style==TemplateStyle.VINYL || (draft.waveform && hasMusic)) {
+            if(draft.style==TemplateStyle.PICKS) {
+                val waves=if(draft.waveform && hasMusic) draft.cards.map { WaveAnalyzer.read(context,it) } else emptyList()
+                val overlay=PicksMotionOverlay(context,draft,picksFiles,waves)
+                picksOverlay=overlay
+                builder.setEffects(Effects(emptyList(),listOf(OverlayEffect(listOf(overlay)))))
+            } else if(draft.style==TemplateStyle.VINYL || (draft.waveform && hasMusic)) {
                 val waves=if(draft.waveform && hasMusic) draft.cards.map { WaveAnalyzer.read(context,it) } else emptyList()
                 val discs=if(draft.style==TemplateStyle.VINYL) draft.cards.map { card -> ensureActive();loadVinylDisc(context,card,draft.vinylArt) } else emptyList()
                 builder.setEffects(Effects(emptyList(),listOf(OverlayEffect(listOf(AudioWaveOverlay(draft,waves,discs))))))
@@ -171,6 +179,7 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
         return ExportedTemplate(output,resolution)
     } finally {
         videoOverlay?.recycle()
+        picksOverlay?.close()
         if(!complete) root.deleteRecursively()
         else root.listFiles()?.filter { it!=output }?.forEach { it.delete() }
     }
