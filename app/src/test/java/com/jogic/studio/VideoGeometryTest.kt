@@ -23,7 +23,17 @@ class VideoGeometryTest {
         val half=VideoGeometry.fit(1920,1080,50)
         assertEquals(full.width/2,half.width,0.001f)
         assertEquals(full.height/2,half.height,0.001f)
-        assertEquals(full,VideoGeometry.fit(1920,1080,200))
+        val double=VideoGeometry.fit(1920,1080,200)
+        assertEquals(full.width*2,double.width,0.001f)
+        assertEquals(full.height*2,double.height,0.001f)
+        assertEquals(VideoGeometry.fit(1920,1080,400),VideoGeometry.fit(1920,1080,500))
+    }
+    @Test fun zoomCanCropBothOrientationsWhilePreservingAspectRatio() {
+        for((w,h) in listOf(1920 to 1080,1080 to 1920,1080 to 1080)) {
+            val zoom=VideoGeometry.fit(w,h,400)
+            assertTrue(zoom.width>VideoGeometry.WIDTH && zoom.height>VideoGeometry.HEIGHT)
+            assertEquals(w.toFloat()/h,zoom.width/zoom.height,0.001f)
+        }
     }
     @Test fun videoRegionCenteredAndSeparatedFromText() {
         assertEquals(540f,(VideoGeometry.LEFT+VideoGeometry.RIGHT)/2,0.001f)

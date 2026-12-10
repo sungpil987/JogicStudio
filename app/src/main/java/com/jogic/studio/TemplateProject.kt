@@ -43,7 +43,7 @@ internal data class TemplateCard(
             j.optLong("fadeInMs",500).coerceIn(0,3000),
             j.optLong("fadeOutMs",800).coerceIn(0,3000),
             j.optString("video"),j.optString("videoName"),j.optInt("videoWidth"),j.optInt("videoHeight"),
-            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(25,100))
+            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM))
     }
 }
 internal data class TemplateDraft(

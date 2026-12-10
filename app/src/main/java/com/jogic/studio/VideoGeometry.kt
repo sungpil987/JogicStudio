@@ -10,10 +10,13 @@ internal object VideoGeometry {
     const val BOTTOM = 1410f
     const val WIDTH = RIGHT - LEFT
     const val HEIGHT = BOTTOM - TOP
+    const val MIN_ZOOM = 25
+    const val MAX_ZOOM = 400
     data class Fit(val width:Float,val height:Float)
+    // 100% fits the whole source. Above 100%, center-crop at the fixed safe window.
     fun fit(width:Int,height:Int,percent:Int):Fit {
         if(width<=0 || height<=0) return Fit(0f,0f)
-        val factor = minOf(WIDTH/width, HEIGHT/height) * percent.coerceIn(25,100)/100f
+        val factor = minOf(WIDTH/width, HEIGHT/height) * percent.coerceIn(MIN_ZOOM,MAX_ZOOM)/100f
         return Fit(width*factor,height*factor)
     }
 }

@@ -406,9 +406,9 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         Text("중앙 영상 크기",Modifier.weight(1f),fontWeight=FontWeight.Bold)
                         Text("${card.videoSize}%",color=Lime,fontWeight=FontWeight.Bold)
                     }
-                    Slider(value=card.videoSize.toFloat(),onValueChange={patch(0,latest.cards[0].copy(videoSize=it.roundToLong().toInt().coerceIn(25,100)))},
-                        valueRange=25f..100f,enabled=!busy)
-                    Text("원본 비율 유지 · 100%는 글씨를 가리지 않는 최대 크기",color=Muted,fontSize=12.sp)
+                    Slider(value=card.videoSize.toFloat(),onValueChange={patch(0,latest.cards[0].copy(videoSize=it.roundToLong().toInt().coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM)))},
+                        valueRange=VideoGeometry.MIN_ZOOM.toFloat()..VideoGeometry.MAX_ZOOM.toFloat(),enabled=!busy)
+                    Text("100%는 원본 전체 맞춤 · 그 이상은 중앙 확대 및 잘림 · 글씨는 보호돼",color=Muted,fontSize=12.sp)
                     TextButton(onClick={patch(0,card.copy(videoSize=100))},enabled=!busy) { Text("기본 크기로") }
                 } else Text("1초~3분 영상 지원. 원본 전체와 소리를 그대로 사용해.",color=Muted,fontSize=12.sp)
             } else {

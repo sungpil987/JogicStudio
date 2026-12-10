@@ -6,15 +6,22 @@ import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.widget.VideoView
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
 import androidx.annotation.OptIn
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.Size
@@ -41,7 +48,7 @@ internal fun videoInfo(context:Context,uri:Uri):VideoInfo {
     } finally { m.release() }
 }
 
-/** Map input NDC directly into the safe rectangle of the fixed 1080x1920 output. */
+/** Zoom around the center; the opaque template overlay masks all pixels outside the safe window. */
 @OptIn(UnstableApi::class)
 internal class CenterVideoTransformation(private val percent:Int):MatrixTransformation {
     private val matrix=Matrix()
@@ -78,17 +85,64 @@ internal fun VideoClipPreview(card:TemplateCard,playing:Boolean,onDone:()->Unit,
     BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
         val frameWidth=minOf(maxWidth,maxHeight*(9f/16f))
         val fit=VideoGeometry.fit(card.videoWidth,card.videoHeight,card.videoSize)
-        val clipModifier=Modifier.size(frameWidth*(fit.width/1080f),frameWidth*(fit.height/1080f))
-        poster?.let { Image(it.asImageBitmap(),contentDescription="동영상 첫 장면",modifier=clipModifier,contentScale=ContentScale.Fit) }
-        if(playing) key(card.video) {
-            AndroidView(factory={ ctx ->
-                VideoView(ctx).apply {
-                    setOnPreparedListener { player -> player.isLooping=false; start() }
-                    setOnCompletionListener { done() }
-                    setOnErrorListener { _,_,_-> error();true }
-                    setVideoURI(Uri.parse(card.video))
+        val viewport=Modifier.size(frameWidth*(VideoGeometry.WIDTH/1080f),frameWidth*(VideoGeometry.HEIGHT/1080f)).clipToBounds()
+        // Both the still and live video use the same center-crop viewport.
+        Box(viewport,contentAlignment=Alignment.Center) {
+            poster?.let { bitmap ->
+                Canvas(Modifier.fillMaxSize()) {
+                    val w=(size.width*fit.width/VideoGeometry.WIDTH).roundToInt().coerceAtLeast(1)
+                    val h=(size.height*fit.height/VideoGeometry.HEIGHT).roundToInt().coerceAtLeast(1)
+                    clipRect {
+                        drawImage(bitmap.asImageBitmap(),dstOffset=IntOffset(((size.width-w)/2f).roundToInt(),((size.height-h)/2f).roundToInt()),
+                            dstSize=IntSize(w,h))
+                    }
                 }
-            },modifier=clipModifier,onReset=null,onRelease={ it.stopPlayback() })
+            }
+            if(playing) key(card.video) {
+                AndroidView(factory={ ctx ->
+                    CroppedVideoView(ctx,Uri.parse(card.video),fit.width/VideoGeometry.WIDTH,fit.height/VideoGeometry.HEIGHT,
+                        { done() },{ error() })
+                },modifier=Modifier.fillMaxSize(),update={ view ->
+                    view.setZoom(fit.width/VideoGeometry.WIDTH,fit.height/VideoGeometry.HEIGHT)
+                },onReset=null,onRelease={ it.releaseVideo() })
+            }
         }
+    }
+}
+
+/** A TextureView is clipped by its own viewport (unlike a SurfaceView). */
+private class CroppedVideoView(
+    context:Context,private val uri:Uri,private var sx:Float,private var sy:Float,
+    private val done:()->Unit,private val failed:()->Unit
+):TextureView(context),TextureView.SurfaceTextureListener {
+    private var player:MediaPlayer?=null
+    private var surface:Surface?=null
+    init { surfaceTextureListener=this }
+    fun setZoom(x:Float,y:Float) {
+        sx=x;sy=y
+        if(width>0 && height>0) setTransform(Matrix().apply { setScale(sx,sy,width/2f,height/2f) })
+    }
+    override fun onSurfaceTextureAvailable(texture:SurfaceTexture,w:Int,h:Int) {
+        setZoom(sx,sy)
+        try {
+            val target=Surface(texture)
+            surface=target
+            val p=MediaPlayer()
+            player=p
+            p.setDataSource(context,uri)
+            p.setSurface(target)
+            p.setOnPreparedListener { if(player===it) it.start() }
+            p.setOnCompletionListener { if(player===it) done() }
+            p.setOnErrorListener { mp,_,_-> if(player===mp) failed();true }
+            p.prepareAsync()
+        } catch(e:Exception) { releaseVideo();failed() }
+    }
+    override fun onSurfaceTextureSizeChanged(texture:SurfaceTexture,w:Int,h:Int) { setZoom(sx,sy) }
+    override fun onSurfaceTextureUpdated(texture:SurfaceTexture) {}
+    override fun onSurfaceTextureDestroyed(texture:SurfaceTexture):Boolean { releaseVideo();return true }
+    fun releaseVideo() {
+        val p=player;player=null
+        p?.release()
+        surface?.release();surface=null
     }
 }
