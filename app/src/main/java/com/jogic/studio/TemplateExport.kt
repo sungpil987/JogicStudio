@@ -55,8 +55,9 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
                     }
                     val builder=EditedMediaItem.Builder(source).setRemoveVideo(true)
                     if(card.audio.isNotBlank()) {
-                        val fade=if(draft.fade) minOf(250L,card.durationMs/2) else 0L
-                        builder.setEffects(Effects(listOf(GainAudioProcessor(draft.volume,card.durationMs,fade,fade)),emptyList()))
+                        val fadeIn=if(draft.fade) card.fadeInMs else 0L
+                        val fadeOut=if(draft.fade) card.fadeOutMs else 0L
+                        builder.setEffects(Effects(listOf(GainAudioProcessor(draft.volume,card.durationMs,fadeIn,fadeOut)),emptyList()))
                     }
                     audio.add(builder.build())
                 }

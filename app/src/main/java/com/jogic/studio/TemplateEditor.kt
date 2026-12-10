@@ -218,7 +218,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 val indices=if(all)d.cards.indices.toList() else listOf(i)
                 for(j in indices) {
                     playingIndex=j
-                    playTemplateCard(ctx,d.cards[j],d.volume)
+                    playTemplateCard(ctx,d.cards[j],d.volume,d.fade)
                 }
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status=e.message?:"음원 재생에 실패했어." }
@@ -338,12 +338,33 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Slider(value=card.durationMs.toFloat().coerceIn(1000f,maxLength.coerceAtLeast(1001).toFloat()),
                 onValueChange={patch(i,card.copy(durationMs=((it/100).roundToLong()*100).coerceIn(1000,maxLength)))},
                 valueRange=1000f..maxLength.coerceAtLeast(1001).toFloat(),enabled=!busy&&maxLength>1000)
+            if(card.audio.isNotBlank()) {
+                HorizontalDivider()
+                Text("이 곡의 페이드",fontWeight=FontWeight.Bold)
+                if(!d.fade) Text("전체 페이드가 꺼져 있어. 시간을 바꾸면 다시 켜져.",color=Muted,fontSize=12.sp)
+                FadeSlider("페이드 인 · 서서히 커짐",card.fadeInMs,!busy) { ms ->
+                    change(d.copy(fade=true,cards=d.cards.mapIndexed { n,c -> if(n==i)c.copy(fadeInMs=ms) else c }))
+                }
+                FadeSlider("페이드 아웃 · 서서히 작아짐",card.fadeOutMs,!busy) { ms ->
+                    change(d.copy(fade=true,cards=d.cards.mapIndexed { n,c -> if(n==i)c.copy(fadeOutMs=ms) else c }))
+                }
+                if(card.fadeInMs+card.fadeOutMs>card.durationMs)
+                    Text("짧은 곡은 페이드 길이를 자동으로 줄여 자연스럽게 이어져.",color=Muted,fontSize=12.sp)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick={
+                        change(d.copy(fade=true,cards=d.cards.mapIndexed { n,c -> if(n==i)c.copy(fadeInMs=500,fadeOutMs=800) else c }))
+                    },enabled=!busy,modifier=Modifier.weight(1f)) { Text("기본값") }
+                    OutlinedButton(onClick={
+                        change(d.copy(fade=true,cards=d.cards.map { it.copy(fadeInMs=card.fadeInMs,fadeOutMs=card.fadeOutMs) }))
+                    },enabled=!busy,modifier=Modifier.weight(1f)) { Text("모든 곡에 적용") }
+                }
+            }
             HorizontalDivider()
             TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
             if(showSettings) {
             OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("곡 전환 시 짧은 페이드 인/아웃",Modifier.weight(1f))
+                Text("전체 곡 페이드 사용",Modifier.weight(1f))
                 Switch(checked=d.fade,onCheckedChange={change(d.copy(fade=it))},enabled=!busy)
             }
             Text("음량 ${(d.volume*100).toInt()}%")
@@ -363,18 +384,38 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     }
     }
 }
-private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float) {
+@Composable
+private fun FadeSlider(label:String,ms:Long,enabled:Boolean,onChange:(Long)->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text(label,Modifier.weight(1f),fontSize=14.sp)
+        Text(if(ms==0L) "꺼짐" else "${templateSeconds(ms)}초",color=Lime,fontWeight=FontWeight.Bold)
+    }
+    Slider(value=ms.toFloat(),onValueChange={onChange(((it/100).roundToLong()*100).coerceIn(0L,3000L))},
+        valueRange=0f..3000f,steps=29,enabled=enabled)
+}
+private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float,fadeEnabled:Boolean) {
     if(c.audio.isBlank()) { delay(c.durationMs);return }
     val player=MediaPlayer()
     try {
         player.setDataSource(context,Uri.parse(c.audio))
-        player.setVolume(volume,volume)
+        val envelope=FadeEnvelope(c.durationMs,if(fadeEnabled)c.fadeInMs else 0L,if(fadeEnabled)c.fadeOutMs else 0L,volume)
+        val initial=envelope.gainAt(0)
+        player.setVolume(initial,initial)
         suspendCancellableCoroutine<Unit> { cont->
             player.setOnErrorListener { _,_,_->if(cont.isActive)cont.resumeWithException(IllegalStateException("음원을 재생할 수 없어."));true }
             player.setOnPreparedListener { p->p.seekTo(c.startMs,MediaPlayer.SEEK_CLOSEST) }
             player.setOnSeekCompleteListener { p->if(cont.isActive){p.start();cont.resume(Unit)} }
             player.prepareAsync()
         }
-        delay(c.durationMs)
+        val end = c.startMs + c.durationMs
+        // Use actual media time so the envelope and trim stay aligned even if playback stalls.
+        val started=android.os.SystemClock.elapsedRealtime()
+        while(true) {
+            val position=player.currentPosition.toLong()
+            val gain=envelope.gainAt((position-c.startMs).coerceAtLeast(0L))
+            player.setVolume(gain,gain)
+            if(position>=end || (!player.isPlaying && android.os.SystemClock.elapsedRealtime()-started>500)) break
+            delay(15)
+        }
     } finally { player.release() }
 }

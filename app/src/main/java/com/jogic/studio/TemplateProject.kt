@@ -15,16 +15,20 @@ internal enum class TemplateStyle(val label: String, val description: String, va
 internal data class TemplateCard(
     val title: String = "", val artist: String = "", val detail: String = "",
     val cover: String = "", val audio: String = "", val audioName: String = "",
-    val sourceMs: Long = 0, val startMs: Long = 0, val durationMs: Long = 15000
+    val sourceMs: Long = 0, val startMs: Long = 0, val durationMs: Long = 15000,
+    val fadeInMs: Long = 500, val fadeOutMs: Long = 800
 ) {
     fun json() = JSONObject().put("title",title).put("artist",artist).put("detail",detail)
         .put("cover",cover).put("audio",audio).put("audioName",audioName)
         .put("sourceMs",sourceMs).put("startMs",startMs).put("durationMs",durationMs)
+        .put("fadeInMs",fadeInMs).put("fadeOutMs",fadeOutMs)
     companion object {
         fun read(j: JSONObject) = TemplateCard(j.optString("title"),j.optString("artist"),
             j.optString("detail"),j.optString("cover"),j.optString("audio"),j.optString("audioName"),
             j.optLong("sourceMs"),j.optLong("startMs").coerceAtLeast(0),
-            j.optLong("durationMs",15000).coerceIn(1000,59000))
+            j.optLong("durationMs",15000).coerceIn(1000,59000),
+            j.optLong("fadeInMs",500).coerceIn(0,3000),
+            j.optLong("fadeOutMs",800).coerceIn(0,3000))
     }
 }
 internal data class TemplateDraft(

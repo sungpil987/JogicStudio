@@ -7,7 +7,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import kotlin.math.roundToInt
 
-/** Applies a clip-level gain and optional linear fades to decoded PCM samples. */
+/** Applies a clip-level gain and optional smooth fades to decoded PCM samples. */
 @OptIn(UnstableApi::class)
 internal class GainAudioProcessor(
     private val volume: Float,
@@ -19,6 +19,7 @@ internal class GainAudioProcessor(
     private var channelCount = 0
     private var pcmEncoding = C.ENCODING_INVALID
     private var samplePosition = 0L
+    private var envelope = FadeEnvelope(1, 0, 0, volume)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
@@ -27,24 +28,23 @@ internal class GainAudioProcessor(
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
         pcmEncoding = inputAudioFormat.encoding
+        val lastFrame = (durationMs.coerceAtLeast(1L) * sampleRate / 1000L - 1).coerceAtLeast(1)
+        envelope = FadeEnvelope(lastFrame, fadeInMs * sampleRate / 1000L, fadeOutMs * sampleRate / 1000L, volume)
         return inputAudioFormat
     }
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
-        val totalFrames = (durationMs.coerceAtLeast(1L) * sampleRate / 1_000L).coerceAtLeast(1L)
-        val fadeInFrames = fadeInMs.coerceAtLeast(0L) * sampleRate / 1_000L
-        val fadeOutFrames = fadeOutMs.coerceAtLeast(0L) * sampleRate / 1_000L
 
         if (pcmEncoding == C.ENCODING_PCM_FLOAT) {
             while (inputBuffer.remaining() >= Float.SIZE_BYTES) {
-                val gain = gainAt(samplePosition / channelCount, totalFrames, fadeInFrames, fadeOutFrames)
+                val gain = envelope.gainAt(samplePosition / channelCount)
                 outputBuffer.putFloat((inputBuffer.float * gain).coerceIn(-1f, 1f))
                 samplePosition++
             }
         } else {
             while (inputBuffer.remaining() >= Short.SIZE_BYTES) {
-                val gain = gainAt(samplePosition / channelCount, totalFrames, fadeInFrames, fadeOutFrames)
+                val gain = envelope.gainAt(samplePosition / channelCount)
                 outputBuffer.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort())
                 samplePosition++
             }
@@ -53,14 +53,5 @@ internal class GainAudioProcessor(
         outputBuffer.flip()
     }
 
-    private fun gainAt(frame: Long, totalFrames: Long, fadeInFrames: Long, fadeOutFrames: Long): Float {
-        var gain = volume.coerceIn(0f, 1f)
-        if (fadeInFrames > 0L && frame < fadeInFrames) {
-            gain *= (frame.toFloat() / fadeInFrames).coerceIn(0f, 1f)
-        }
-        if (fadeOutFrames > 0L && frame >= totalFrames - fadeOutFrames) {
-            gain *= ((totalFrames - frame).toFloat() / fadeOutFrames).coerceIn(0f, 1f)
-        }
-        return gain
-    }
+    override fun onFlush() { samplePosition = 0L }
 }
