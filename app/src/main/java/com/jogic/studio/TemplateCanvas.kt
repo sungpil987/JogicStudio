@@ -190,9 +190,9 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
             TemplateStyle.VINYL -> {
                 val paper=0xffeedcc3.toInt(); val dark=0xff30241e.toInt()
                 c.drawColor(paper)
-                text("JOGIC / RECORD CLUB",65f,98f,840,42f,dark,face=heavy,role=TextRole.BRAND,maxHeight=80)
+                text(d.vinylRenderedText(i,TextRole.BRAND),65f,98f,840,42f,dark,face=heavy,role=TextRole.BRAND,maxHeight=80)
                 line(65f,193f,840f,dark,4f)
-                text(d.title.ifBlank { "ON THE RECORD" },65f,228f,840,100f,dark,2,serif,role=TextRole.TITLE,maxHeight=230)
+                text(d.vinylRenderedText(i,TextRole.TITLE),65f,228f,840,100f,dark,2,serif,role=TextRole.TITLE,maxHeight=230)
                 val geo=VinylGeometry.forSleeve(d.vinylSleeve)
                 if(d.vinylSleeve) {
                     rect(geo.sleeveX+5f,geo.sleeveY+8f,geo.sleeveSize,geo.sleeveSize,0xffc6ad8f.toInt())
@@ -200,12 +200,12 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 }
                 // The separate rotating disc is clipped at the sleeve edge in preview and MP4.
                 line(65f,1220f,840f,dark,3f)
-                text("SIDE A  /  ${(i+1).toString().padStart(2,'0')}",65f,1240f,840,34f,dark,face=heavy,role=TextRole.ACCENT,maxHeight=65)
-                text(a.title.ifBlank { "ALBUM TITLE" },65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)
-                text(a.artist,65f,1485f,840,43f,dark,face=heavy,role=TextRole.ARTIST,maxHeight=75)
-                text(a.detail,65f,1575f,840,40f,dark,3,role=TextRole.DETAIL,maxHeight=if(d.waveform && a.audio.isNotBlank())VinylWaveLayout.DETAIL_MAX_HEIGHT else 150)
+                text(d.vinylRenderedText(i,TextRole.ACCENT),65f,1240f,840,34f,dark,face=heavy,role=TextRole.ACCENT,maxHeight=65)
+                text(d.vinylRenderedText(i,TextRole.TRACK),65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)
+                text(d.vinylRenderedText(i,TextRole.ARTIST),65f,1485f,840,43f,dark,face=heavy,role=TextRole.ARTIST,maxHeight=75)
+                text(d.vinylRenderedText(i,TextRole.DETAIL),65f,1575f,840,40f,dark,3,role=TextRole.DETAIL,maxHeight=if(d.waveform && a.audio.isNotBlank())VinylWaveLayout.DETAIL_MAX_HEIGHT else 150)
                 line(65f,VinylWaveLayout.BASELINE,840f,dark,3f)
-                text("COLLECTION  /  ${d.episode}",65f,1754f,840,30f,dark,face=heavy,role=TextRole.META,maxHeight=65)
+                text(d.vinylRenderedText(i,TextRole.META),65f,1754f,840,30f,dark,face=heavy,role=TextRole.META,maxHeight=65)
             }
             TemplateStyle.NIGHT -> {
                 val base=0xff100e21.toInt()

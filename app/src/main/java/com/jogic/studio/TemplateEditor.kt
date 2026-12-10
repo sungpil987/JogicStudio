@@ -449,7 +449,15 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             if(d.style.isCustom) Button(onClick={stop();showCustom=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                 Text("커스텀 디자인 편집 · 배치 / 색상")
             }
-            OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
+            if(d.style==TemplateStyle.VINYL) {
+                Text("LP 공통 문구 · 모든 카드에 적용",fontWeight=FontWeight.Bold)
+                Text("원하는 글자를 입력하고 스위치로 숨기거나 다시 표시해. 기존 문구는 그대로 보관돼.",fontSize=12.sp,color=Muted)
+                listOf(TextRole.BRAND,TextRole.TITLE,TextRole.META).forEach { role ->
+                    VinylTextField(d,i,role,!busy,::change)
+                }
+            } else {
+                OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
+            }
             if(d.style.isVideo) {
                 HorizontalDivider()
                 Text("02 / 동영상",fontWeight=FontWeight.Bold,color=Muted)
@@ -509,9 +517,16 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 },enabled=!busy&&i<d.cards.lastIndex) { Text("뒤로") }
                 TextButton(onClick={change(d.copy(cards=d.cards.filterIndexed { n,_->n!=i }));index=(i-1).coerceAtLeast(0);playheadMs=0L},enabled=!busy) { Text("삭제") }
             }
+            if(d.style==TemplateStyle.VINYL) {
+                Text("카드 ${i+1} 문구 · 이 카드에만 적용",fontWeight=FontWeight.Bold)
+                listOf(TextRole.ACCENT,TextRole.TRACK,TextRole.ARTIST,TextRole.DETAIL).forEach { role ->
+                    VinylTextField(d,i,role,!busy,::change)
+                }
+            } else {
             OutlinedTextField(card.title,{patch(i,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("곡 제목 / 앨범 이름")})
             OutlinedTextField(card.artist,{patch(i,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 연도")})
             OutlinedTextField(card.detail,{patch(i,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
+            }
             OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
             OutlinedButton(onClick={stop();target=i;audioPicker.launch(arrayOf("audio/*","video/mp4"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text(if(card.audio.isBlank())"음악 파일 선택" else "음악 파일 변경")}
             if(card.audio.isNotBlank()) {
@@ -689,6 +704,34 @@ private fun PlaybackSeekBar(position:Long,total:Long,cardNumber:Int?,card:Templa
             enabled=enabled,modifier=Modifier.fillMaxWidth().height(36.dp))
     }
 }
+@Composable
+private fun VinylTextField(d:TemplateDraft,index:Int,role:TextRole,enabled:Boolean,update:(TemplateDraft)->Unit) {
+    val label=when(role) {
+        TextRole.BRAND -> "상단 브랜드 문구"
+        TextRole.TITLE -> "메인 제목"
+        TextRole.ACCENT -> "SIDE A / 카드 번호"
+        TextRole.TRACK -> "곡 제목 / 앨범 이름"
+        TextRole.ARTIST -> "아티스트"
+        TextRole.DETAIL -> "설명 / 가사"
+        TextRole.META -> "하단 COLLECTION 문구"
+    }
+    val visible=d.vinylTextVisible(index,role)
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text(label,Modifier.weight(1f),fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Text(if(visible)"표시" else "숨김",fontSize=12.sp,color=Muted)
+            Spacer(Modifier.width(8.dp))
+            Switch(checked=visible,onCheckedChange={update(d.withVinylVisibility(index,role,it))},enabled=enabled)
+        }
+        OutlinedTextField(d.vinylTextValue(index,role),{update(d.withVinylText(index,role,it))},
+            Modifier.fillMaxWidth(),enabled=enabled,label={Text(label)},maxLines=if(role==TextRole.DETAIL)3 else 2)
+        if(!visible) Text("숨김 상태 · 스위치를 켜면 다시 표시돼.",fontSize=12.sp,color=Muted)
+        if(role==TextRole.BRAND || role==TextRole.ACCENT || role==TextRole.META) {
+            TextButton(onClick={update(d.withVinylText(index,role,null).withVinylVisibility(index,role,true))},enabled=enabled) { Text("기본 문구 복원") }
+        }
+    }
+}
+
 @Composable
 private fun TypographyScreen(d:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier) {
     val context=LocalContext.current

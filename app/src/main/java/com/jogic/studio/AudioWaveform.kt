@@ -142,7 +142,7 @@ internal class WavePainter(draft:TemplateDraft) {
         val x0=layout?.left ?: 65f
         val width=layout?.width ?: 840f
         val center=layout?.let { it.top+it.height/2f } ?: 1865f
-        val maxHeight=if(vinyl) VinylWaveLayout.maxHeight(card.detail.isNotBlank()) else layout?.height ?: 80f
+        val maxHeight=if(vinyl) VinylWaveLayout.maxHeight(TextRole.DETAIL !in card.vinylText.hidden && (card.vinylText.overrides[TextRole.DETAIL] ?: card.detail).isNotBlank()) else layout?.height ?: 80f
         val step=width/bars
         val gap=(step*(if(vinyl)0.18f else 0.34f)).coerceAtMost(6f)
         paint.color=tint
