@@ -32,8 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -52,10 +50,10 @@ internal fun TemplateStudio() {
         drafts=listOf(d)+drafts.filterNot { it.id==d.id }
         store.save(drafts)
     }
-    Scaffold { padding ->
+    Scaffold(contentWindowInsets=WindowInsets.safeDrawing) { padding ->
         if(current!=null) key(current.id) {
-            TemplateEditor(current,::save,{selected=null},Modifier.padding(padding))
-        } else Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
+            TemplateEditor(current,::save,{selected=null},Modifier.padding(padding).consumeWindowInsets(padding))
+        } else Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().verticalScroll(rememberScrollState())
             .padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Text("JOGIC.",fontSize=45.sp,fontWeight=FontWeight.Black,letterSpacing=(-2).sp)
             Text("TEMPLATE STUDIO",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Muted,letterSpacing=2.sp)
@@ -155,6 +153,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var showTrim by rememberSaveable { mutableStateOf(false) }
     var expandedPreview by rememberSaveable { mutableStateOf(false) }
     var showTypography by rememberSaveable { mutableStateOf(false) }
+    val editorScroll=rememberScrollState()
     val latest by rememberUpdatedState(d)
     fun stop() { playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
     fun change(next:TemplateDraft) {
@@ -168,8 +167,12 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         onDispose { playback?.cancel();job?.cancel();output?.parentFile?.deleteRecursively() }
     }
     BackHandler {
-        if(playing) stop()
-        else if(!busy) close()
+        when {
+            showTypography -> showTypography=false
+            expandedPreview -> expandedPreview=false
+            playing -> stop()
+            !busy -> close()
+        }
     }
     val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
         if(uri!=null) try {
@@ -268,7 +271,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             finally {job=null}
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    if(!showTypography && !expandedPreview) BoxWithConstraints(modifier.fillMaxSize()) {
     val previewHeight=minOf(380.dp,maxHeight*0.48f,(maxWidth-32.dp)*(16f/9f))
     val showPreview=maxHeight>410.dp
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
@@ -290,7 +293,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(editorScroll),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(status.isNotBlank()) Text(status,color=if(status.contains("실패")||status.contains("초과"))Color(0xffff7777) else Lime,fontSize=13.sp)
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -384,7 +387,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Spacer(Modifier.height(8.dp))
         }
         if(output!=null) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Button(onClick={saveGallery()},enabled=!busy,modifier=Modifier.weight(1f)) { Text("갤러리 저장") }
                 OutlinedButton(onClick={savePicker.launch("JOGIC_${d.style.name}_${d.episode}.mp4")},enabled=!busy,modifier=Modifier.weight(1f)) { Text("파일로 저장") }
             }
@@ -395,12 +398,10 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     }
     }
     if(showTypography) {
-        TypographyDialog(d,i,{change(it)},{showTypography=false})
+        TypographyScreen(d,i,{change(it)},{showTypography=false},modifier)
     }
     if(expandedPreview) {
-        Dialog(onDismissRequest={expandedPreview=false},
-            properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)) {
-            Surface(modifier=Modifier.fillMaxSize(),color=Ink) {
+        Surface(modifier=modifier.fillMaxSize(),color=Ink) {
                 Column(Modifier.fillMaxSize().padding(horizontal=16.dp,vertical=8.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -412,7 +413,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                         val height=minOf(maxHeight,maxWidth*(16f/9f))
-                        TemplateImage(d,if(playingIndex>=0)playingIndex else i,
+                        if(height>=48.dp) TemplateImage(d,if(playingIndex>=0)playingIndex else i,
                             Modifier.height(height).aspectRatio(9f/16),renderWidth=1080)
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -426,14 +427,13 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
                         Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
                     }
-                    if(status.isNotBlank()) Text(status,color=Muted,fontSize=12.sp)
+                    if(status.isNotBlank()) Text(status,color=Muted,fontSize=12.sp,maxLines=2)
                 }
-            }
         }
     }
 }
 @Composable
-private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit) {
+private fun TypographyScreen(d:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var fonts by remember { mutableStateOf(FontLibrary.list(context)) }
@@ -474,8 +474,7 @@ private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
         "빨강" to 0xffff5252.toInt(),"주황" to 0xffff8a3d.toInt(),
         "파랑" to 0xff55aaff.toInt(),"민트" to 0xff63e6be.toInt(),
         "분홍" to 0xffff82bb.toInt(),"보라" to 0xffb197fc.toInt())
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)) {
-        Surface(Modifier.fillMaxSize(),color=Ink) {
+    Surface(modifier.fillMaxSize(),color=Ink) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val previewHeight=minOf(300.dp,maxHeight*0.40f,(maxWidth-32.dp)*(16f/9f))
                 val showPreview=maxHeight>400.dp
@@ -545,10 +544,10 @@ private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->U
                         }
                         OutlinedButton(onClick={change(TextLook())},modifier=Modifier.fillMaxWidth()) { Text("이 글씨만 초기화") }
                         TextButton(onClick={update(d.copy(typography=emptyMap()))},modifier=Modifier.fillMaxWidth()) { Text("모든 글씨 기본값") }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
-        }
     }
 }
 @Composable
