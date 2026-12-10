@@ -20,7 +20,7 @@ internal enum class TemplateStyle(val label: String, val description: String, va
     VIDEO_CUSTOM("나만의 영상 디자인", "동영상 · 배치와 크기 자유 편집", 0xffd4ff4a.toInt());
     val isVideo get() = this == VIDEO || this == VIDEO_CINEMA || this == VIDEO_CUSTOM
     val isCustom get() = this == CUSTOM || this == VIDEO_CUSTOM
-    val availableForNew get() = this != NIGHT && this != TAPE && this != CHART
+    val availableForNew get() = this != NIGHT && this != TAPE && this != CHART && this != ARCHIVE && this != DECODED
 }
 
 internal data class TemplateCard(
@@ -31,14 +31,15 @@ internal data class TemplateCard(
     val video: String = "", val videoName: String = "",
     val videoWidth: Int = 0, val videoHeight: Int = 0,
     val videoHasAudio: Boolean = false, val videoSize: Int = 100,
-    val vinylText: VinylTextSettings = VinylTextSettings()
+    val vinylText: VinylTextSettings = VinylTextSettings(),
+    val textSlots: SlotSettings = SlotSettings()
 ) {
     fun json() = JSONObject().put("title",title).put("artist",artist).put("detail",detail)
         .put("cover",cover).put("audio",audio).put("audioName",audioName)
         .put("sourceMs",sourceMs).put("startMs",startMs).put("durationMs",durationMs)
         .put("fadeInMs",fadeInMs).put("fadeOutMs",fadeOutMs)
         .put("video",video).put("videoName",videoName).put("videoWidth",videoWidth).put("videoHeight",videoHeight)
-        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize).put("vinylText",vinylText.json())
+        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize).put("vinylText",vinylText.json()).put("textSlots",textSlots.json())
     companion object {
         fun read(j: JSONObject) = TemplateCard(j.optString("title"),j.optString("artist"),
             j.optString("detail"),j.optString("cover"),j.optString("audio"),j.optString("audioName"),
@@ -47,7 +48,7 @@ internal data class TemplateCard(
             j.optLong("fadeInMs",500).coerceIn(0,3000),
             j.optLong("fadeOutMs",800).coerceIn(0,3000),
             j.optString("video"),j.optString("videoName"),j.optInt("videoWidth"),j.optInt("videoHeight"),
-            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),VinylTextSettings.read(j.optJSONObject("vinylText")))
+            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")))
     }
 }
 internal data class TemplateDraft(
@@ -61,14 +62,15 @@ internal data class TemplateDraft(
     val vinylSleeve:Boolean = true,
     val vinylArt:VinylArt = VinylArt.LABEL,
     val waveColor:Int? = null,
-    val vinylText:VinylTextSettings = VinylTextSettings()
+    val vinylText:VinylTextSettings = VinylTextSettings(),
+    val textSlots:SlotSettings = SlotSettings()
 ) {
     val totalMs get() = cards.sumOf { it.durationMs }
     val resolvedWaveColor get()=if(style==TemplateStyle.CUSTOM) custom.waveColor else waveColor ?: defaultWaveColor(style)
 
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
         .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
-        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name).put("waveColor",waveColor).put("vinylText",vinylText.json())
+        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name).put("waveColor",waveColor).put("vinylText",vinylText.json()).put("textSlots",textSlots.json())
     fun validate() {
         if(style.isVideo) {
             require(cards.size==1) { "영상 디자인은 동영상 한 개를 넣어줘." }
@@ -100,7 +102,7 @@ internal data class TemplateDraft(
                 j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f),
                 readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true),CustomLayout.read(j.optJSONObject("custom")),
                 j.optBoolean("vinylSleeve",true),runCatching { VinylArt.valueOf(j.optString("vinylArt","LABEL")) }.getOrDefault(VinylArt.LABEL),
-                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null,VinylTextSettings.read(j.optJSONObject("vinylText")))
+                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null,VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")))
         }
     }
 }

@@ -135,11 +135,9 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                         }
                         Text("영상을 배치하고 확대해도 글씨는 위에 표시돼.",color=Muted,fontSize=12.sp)
                     }
-                    when(selected) {
-                        CustomLayer.BRAND->OutlinedTextField(layout.brand,{change(layout.copy(brand=it.take(100)))},Modifier.fillMaxWidth(),label={Text("로고 문구")},singleLine=true)
-                        CustomLayer.BADGE->OutlinedTextField(layout.badge,{change(layout.copy(badge=it.take(100)))},Modifier.fillMaxWidth(),label={Text("포인트 문구")},singleLine=true)
-                        CustomLayer.META->OutlinedTextField(layout.meta,{change(layout.copy(meta=it.take(150)))},Modifier.fillMaxWidth(),label={Text("하단 문구")},singleLine=true)
-                        else->Unit
+                    draft.style.editableTextSlots().firstOrNull { it.layer==selected }?.let { slot ->
+                        OutlinedTextField(draft.slotValue(index,slot),{update(draft.withSlotValue(index,slot,it))},
+                            Modifier.fillMaxWidth(),label={Text(slot.label)},maxLines=if(slot==TextSlot.DETAIL)3 else 2)
                     }
                     Text("글자 크기·개별 색과 폰트는 기존 ‘글씨 · 폰트 설정’에서 바꿀 수 있어.",color=Muted,fontSize=12.sp)
                     OutlinedButton(onClick={changeBox(defaultLayer(selected))},modifier=Modifier.fillMaxWidth()) { Text("선택 요소 배치 초기화") }

@@ -455,15 +455,21 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 listOf(TextRole.BRAND,TextRole.TITLE,TextRole.META).forEach { role ->
                     VinylTextField(d,i,role,!busy,::change)
                 }
+            } else if(d.style.editableTextSlots().isNotEmpty()) {
+                Text("공통 문구 · 모든 카드에 적용",fontWeight=FontWeight.Bold)
+                Text("문구를 수정하거나 스위치로 숨기고 다시 표시해.",fontSize=12.sp,color=Muted)
+                d.style.editableTextSlots().filterNot { it.cardSpecific }.forEach { slot ->
+                    SlotTextField(d,i,slot,!busy,::change)
+                }
             } else {
                 OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
             }
             if(d.style.isVideo) {
                 HorizontalDivider()
                 Text("02 / 동영상",fontWeight=FontWeight.Bold,color=Muted)
-                OutlinedTextField(card.title,{patch(0,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("영상 제목 / 곡 이름")})
-                OutlinedTextField(card.artist,{patch(0,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 출처")})
-                OutlinedTextField(card.detail,{patch(0,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
+                d.style.editableTextSlots().filter { it.cardSpecific }.forEach { slot ->
+                    SlotTextField(d,0,slot,!busy,::change)
+                }
                 Button(onClick={stop();videoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                     Text(if(card.video.isBlank())"동영상 선택" else "동영상 변경")
                 }
@@ -521,6 +527,12 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("카드 ${i+1} 문구 · 이 카드에만 적용",fontWeight=FontWeight.Bold)
                 listOf(TextRole.ACCENT,TextRole.TRACK,TextRole.ARTIST,TextRole.DETAIL).forEach { role ->
                     VinylTextField(d,i,role,!busy,::change)
+                }
+            } else if(d.style.editableTextSlots().isNotEmpty()) {
+                Text("카드 ${i+1} 문구",fontWeight=FontWeight.Bold)
+                if(d.style.isCustom) Text("내용은 카드별로, 표시 여부는 커스텀 배치와 함께 모든 카드에 적용돼.",fontSize=12.sp,color=Muted)
+                d.style.editableTextSlots().filter { it.cardSpecific }.forEach { slot ->
+                    SlotTextField(d,i,slot,!busy,::change)
                 }
             } else {
             OutlinedTextField(card.title,{patch(i,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("곡 제목 / 앨범 이름")})
@@ -728,6 +740,25 @@ private fun VinylTextField(d:TemplateDraft,index:Int,role:TextRole,enabled:Boole
         if(!visible) Text("숨김 상태 · 스위치를 켜면 다시 표시돼.",fontSize=12.sp,color=Muted)
         if(role==TextRole.BRAND || role==TextRole.ACCENT || role==TextRole.META) {
             TextButton(onClick={update(d.withVinylText(index,role,null).withVinylVisibility(index,role,true))},enabled=enabled) { Text("기본 문구 복원") }
+        }
+    }
+}
+
+@Composable
+private fun SlotTextField(d:TemplateDraft,index:Int,slot:TextSlot,enabled:Boolean,update:(TemplateDraft)->Unit) {
+    val visible=d.slotVisible(index,slot)
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text(slot.label,Modifier.weight(1f),fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Text(if(visible)"표시" else "숨김",fontSize=12.sp,color=Muted)
+            Spacer(Modifier.width(8.dp))
+            Switch(checked=visible,onCheckedChange={update(d.withSlotVisibility(index,slot,it))},enabled=enabled)
+        }
+        OutlinedTextField(d.slotValue(index,slot),{update(d.withSlotValue(index,slot,it))},
+            Modifier.fillMaxWidth(),enabled=enabled,label={Text(slot.label)},maxLines=if(slot==TextSlot.DETAIL)3 else 2)
+        if(!visible) Text("숨김 상태 · 스위치를 켜면 다시 표시돼.",fontSize=12.sp,color=Muted)
+        if(slot.fixed) TextButton(onClick={update(d.withSlotValue(index,slot,null).withSlotVisibility(index,slot,true))},enabled=enabled) {
+            Text("기본 문구 복원")
         }
     }
 }

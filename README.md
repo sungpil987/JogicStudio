@@ -1,7 +1,8 @@
-# JOGIC STUDIO 3.19
+# JOGIC STUDIO 3.20
 
-Android 쇼츠 템플릿 제작기. PICKS / DECODED / ARCHIVE / VS / VINYL / CUSTOM / VIDEO / VIDEO_CINEMA / VIDEO_CUSTOM 중 디자인을 선택한 뒤 글, 앨범 이미지, 음원만 바꿔 영상을 제작합니다.
+Android 쇼츠 템플릿 제작기. PICKS / VS / VINYL / CUSTOM / VIDEO / VIDEO_CINEMA / VIDEO_CUSTOM 중 디자인을 선택한 뒤 글, 앨범 이미지, 음원만 바꿔 영상을 제작합니다.
 
+- 빈티지 매거진·감성 시네마틱 신규 생성 목록에서 제거 (기존 프로젝트 유지). 남은 음원·영상 디자인의 모든 출력 문구 개별 수정·숨김·복원·자동 저장, 커스텀 배치 화면에서도 문구 직접 수정
 - VINYL 문구: 상단 브랜드, 메인 제목, SIDE A / 카드 번호, 곡명, 아티스트, 설명, COLLECTION 문구 직접 편집·개별 숨김/다시 표시·자동 저장. 고정 문구 기본값 복원, 기존 프로젝트 호환
 - VINYL 파형: COLLECTION 위 구분선 기준으로 위쪽에 배치, 진한 기본 색과 두꺼운 막대, 음원 디자인 파형 색상 프리셋·HEX·자동 저장
 - MP4 내보내기 진행 팝업 (Media3 실제 인코딩 진행률, 검증, 취소), 회전 메타데이터를 반영한 9:16 해상도 검사 및 실제 출력 해상도 표시

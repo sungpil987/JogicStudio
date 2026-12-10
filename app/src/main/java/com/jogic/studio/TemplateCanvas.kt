@@ -104,9 +104,9 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 val fg=if(light)ink else white
                 val muted=if(light)0xff665c50.toInt() else gray
                 c.drawColor(bg)
-                text(if(light)"JOGIC / VIDEO ARCHIVE" else "JOGIC. / VIDEO",65f,100f,950,42f,fg,face=heavy,role=TextRole.BRAND,maxHeight=85)
+                text(d.renderedSlot(i,TextSlot.BRAND),65f,100f,950,42f,fg,face=heavy,role=TextRole.BRAND,maxHeight=85)
                 line(65f,198f,950f,tint,4f)
-                text(d.title.ifBlank { "ON SCREEN" },65f,238f,950,90f,fg,2,if(light)serif else heavy,role=TextRole.TITLE,maxHeight=220)
+                text(d.renderedSlot(i,TextSlot.TITLE),65f,238f,950,90f,fg,2,if(light)serif else heavy,role=TextRole.TITLE,maxHeight=220)
                 rect(VideoGeometry.LEFT,VideoGeometry.TOP,VideoGeometry.WIDTH,VideoGeometry.HEIGHT,Color.BLACK)
                 if(videoOverlay) {
                     val clear=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
@@ -119,26 +119,25 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                     text("VIDEO CLIP",65f,1010f,950,35f,gray,center=true)
                 }
                 line(65f,1430f,950f,tint,3f)
-                text(a.title,65f,1460f,950,68f,fg,2,if(light)serif else heavy,role=TextRole.TRACK,maxHeight=134)
-                text(a.artist,65f,1600f,950,38f,muted,role=TextRole.ARTIST,maxHeight=62)
-                text(a.detail,65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=145)
-                text("JOGIC / ${d.episode}",65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=50)
+                text(d.renderedSlot(i,TextSlot.TRACK),65f,1460f,950,68f,fg,2,if(light)serif else heavy,role=TextRole.TRACK,maxHeight=134)
+                text(d.renderedSlot(i,TextSlot.ARTIST),65f,1600f,950,38f,muted,role=TextRole.ARTIST,maxHeight=62)
+                text(d.renderedSlot(i,TextSlot.DETAIL),65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=145)
+                text(d.renderedSlot(i,TextSlot.FOOTER),65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=50)
             }
             TemplateStyle.PICKS -> {
                 c.drawColor(0xff141414.toInt())
-                text("JOGIC.",65f,105f,440,58f,white,face=heavy,role=TextRole.BRAND,maxHeight=80)
-                text("PICKS / ${d.episode}",590f,122f,310,32f,gray,face=heavy,role=TextRole.META,maxHeight=60)
+                text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,440,58f,white,face=heavy,role=TextRole.BRAND,maxHeight=80)
+                text(d.renderedSlot(i,TextSlot.HEADER_META),590f,122f,310,32f,gray,face=heavy,role=TextRole.META,maxHeight=60)
                 line(65f,190f,840f,0xff555555.toInt())
-                text(d.title.ifBlank { "BEST BEATS." },65f,235f,840,92f,white,2,heavy,role=TextRole.TITLE,maxHeight=230)
+                text(d.renderedSlot(i,TextSlot.TITLE),65f,235f,840,92f,white,2,heavy,role=TextRole.TITLE,maxHeight=230)
                 cover(a.cover,65f,480f,840f,840f,tint)
-                val rank=(d.cards.size-i).toString().padStart(2,'0')
-                text("$rank.",65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
-                text(a.title.ifBlank { "곡 제목" },310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
-                text(a.artist,310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
-                text(a.detail,65f,1580f,840,35f,gray,2,role=TextRole.DETAIL,maxHeight=95)
+                text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
+                text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
+                text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
+                text(d.renderedSlot(i,TextSlot.DETAIL),65f,1580f,840,35f,gray,2,role=TextRole.DETAIL,maxHeight=95)
                 line(65f,1680f,840f,0xff555555.toInt())
                 line(65f,1680f,840f*(i+1)/d.cards.size,tint,8f)
-                text("CURATED BY JOGIC",65f,1715f,840,32f,gray,role=TextRole.META,maxHeight=100)
+                text(d.renderedSlot(i,TextSlot.FOOTER),65f,1715f,840,32f,gray,role=TextRole.META,maxHeight=100)
             }
             TemplateStyle.DECODED -> {
                 c.drawColor(0xff101416.toInt())
@@ -169,22 +168,22 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
             }
             TemplateStyle.VS -> {
                 c.drawColor(black)
-                text("JOGIC VS",65f,105f,600,59f,tint,face=heavy,role=TextRole.BRAND,maxHeight=105)
-                text("ISSUE ${d.episode}",685f,125f,220,30f,white,face=heavy,role=TextRole.META,maxHeight=85)
-                text(d.title.ifBlank { "WHICH ONE?" },65f,220f,840,110f,white,2,heavy,role=TextRole.TITLE,maxHeight=320)
+                text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,600,59f,tint,face=heavy,role=TextRole.BRAND,maxHeight=105)
+                text(d.renderedSlot(i,TextSlot.HEADER_META),685f,125f,220,30f,white,face=heavy,role=TextRole.META,maxHeight=85)
+                text(d.renderedSlot(i,TextSlot.TITLE),65f,220f,840,110f,white,2,heavy,role=TextRole.TITLE,maxHeight=320)
                 d.cards.take(2).forEachIndexed { j,card ->
                     val active=i==j
                     val x=65f + j*440f
                     rect(x-7,550f,427f,427f,if(active) tint else 0xff555555.toInt())
                     cover(card.cover,x,557f,413f,413f,tint)
-                    text(if(j==0) "A." else "B.",x,1015f,413,100f,if(active)tint else gray,face=heavy,role=TextRole.ACCENT,maxHeight=120)
-                    text(card.title,x,1140f,413,56f,white,3,heavy,role=TextRole.TRACK,maxHeight=190)
-                    text(card.artist,x,1335f,413,38f,gray,2,role=TextRole.ARTIST,maxHeight=100)
-                    text(card.detail,x,1440f,413,32f,gray,2,role=TextRole.DETAIL,maxHeight=215)
+                    text(d.renderedSlot(j,TextSlot.MARK),x,1015f,413,100f,if(active)tint else gray,face=heavy,role=TextRole.ACCENT,maxHeight=120)
+                    text(d.renderedSlot(j,TextSlot.TRACK),x,1140f,413,56f,white,3,heavy,role=TextRole.TRACK,maxHeight=190)
+                    text(d.renderedSlot(j,TextSlot.ARTIST),x,1335f,413,38f,gray,2,role=TextRole.ARTIST,maxHeight=100)
+                    text(d.renderedSlot(j,TextSlot.DETAIL),x,1440f,413,32f,gray,2,role=TextRole.DETAIL,maxHeight=215)
                 }
-                rect(390f,710f,190f,120f,black)
-                text("VS",390f,710f,190,100f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=120)
-                text("YOUR PICK?",65f,1665f,840,66f,tint,face=heavy,role=TextRole.ACCENT,maxHeight=160)
+                if(d.renderedSlot(i,TextSlot.CENTER).isNotBlank()) rect(390f,710f,190f,120f,black)
+                text(d.renderedSlot(i,TextSlot.CENTER),390f,710f,190,100f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=120)
+                text(d.renderedSlot(i,TextSlot.PROMPT),65f,1665f,840,66f,tint,face=heavy,role=TextRole.ACCENT,maxHeight=160)
             }
 
             TemplateStyle.VINYL -> {
@@ -300,13 +299,13 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                     val b=l.box(type)
                     if(b.visible) text(value,b.left,b.top,b.width.toInt(),size,color,lines,face,b.centered,role,b.height.toInt())
                 }
-                layer(CustomLayer.BRAND,l.brand,TextRole.BRAND,55f,l.accent)
-                layer(CustomLayer.TITLE,d.title.ifBlank { "YOUR TITLE" },TextRole.TITLE,92f,l.foreground,4)
-                layer(CustomLayer.TRACK,a.title.ifBlank { "TRACK NAME" },TextRole.TRACK,70f,l.foreground,3)
-                layer(CustomLayer.ARTIST,a.artist,TextRole.ARTIST,42f,l.foreground,2)
-                layer(CustomLayer.DETAIL,a.detail,TextRole.DETAIL,42f,l.foreground,8,Typeface.DEFAULT)
-                layer(CustomLayer.BADGE,l.badge,TextRole.ACCENT,46f,l.accent,2)
-                layer(CustomLayer.META,l.meta,TextRole.META,30f,l.foreground,2)
+                layer(CustomLayer.BRAND,d.renderedSlot(i,TextSlot.BRAND),TextRole.BRAND,55f,l.accent)
+                layer(CustomLayer.TITLE,d.renderedSlot(i,TextSlot.TITLE),TextRole.TITLE,92f,l.foreground,4)
+                layer(CustomLayer.TRACK,d.renderedSlot(i,TextSlot.TRACK),TextRole.TRACK,70f,l.foreground,3)
+                layer(CustomLayer.ARTIST,d.renderedSlot(i,TextSlot.ARTIST),TextRole.ARTIST,42f,l.foreground,2)
+                layer(CustomLayer.DETAIL,d.renderedSlot(i,TextSlot.DETAIL),TextRole.DETAIL,42f,l.foreground,8,Typeface.DEFAULT)
+                layer(CustomLayer.BADGE,d.renderedSlot(i,TextSlot.BADGE),TextRole.ACCENT,46f,l.accent,2)
+                layer(CustomLayer.META,d.renderedSlot(i,TextSlot.FOOTER),TextRole.META,30f,l.foreground,2)
             }
         }
     }
