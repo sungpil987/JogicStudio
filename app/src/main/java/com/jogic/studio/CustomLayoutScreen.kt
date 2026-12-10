@@ -69,6 +69,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
     Surface(modifier.fillMaxSize(),color=Ink) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val previewHeight=minOf(310.dp,maxHeight*.42f,(maxWidth-32.dp)*(16f/9f))
+            val showPreview=maxHeight>360.dp
             Column(Modifier.fillMaxSize().padding(horizontal=16.dp,vertical=8.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -77,7 +78,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     }
                     TextButton(onClick=close) { Text("완료") }
                 }
-                if(maxHeight>360.dp) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                if(showPreview) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                     Box(Modifier.height(previewHeight).aspectRatio(9f/16)) {
                         TemplateImage(draft,index,Modifier.fillMaxSize(),renderWidth=720)
                         Canvas(Modifier.fillMaxSize().pointerInput(selected) {
