@@ -119,3 +119,13 @@ private fun writeSilence(file:File,durationMs:Long) {
         while(remaining>0) { val n=minOf(remaining,zero.size);out.write(zero,0,n);remaining-=n }
     }
 }
+
+internal fun audioDuration(context: Context, uri: Uri): Long {
+    val retriever = android.media.MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(context, uri)
+        require(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") { "음원이 없는 파일이야." }
+        return retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            ?.takeIf { it > 0 } ?: error("음원 길이를 읽을 수 없어.")
+    } finally { retriever.release() }
+}

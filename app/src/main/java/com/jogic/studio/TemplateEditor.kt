@@ -37,7 +37,7 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToLong
 
 @Composable
-internal fun TemplateStudio(openLegacy:()->Unit) {
+internal fun TemplateStudio() {
     val context=LocalContext.current
     val store=remember { TemplateStore(context) }
     var drafts by remember { mutableStateOf(store.load()) }
@@ -94,7 +94,6 @@ internal fun TemplateStudio(openLegacy:()->Unit) {
                     TextButton(onClick={deleteId=d.id}) { Text("삭제",color=Muted) }
                 }
             }
-            OutlinedButton(onClick=openLegacy,modifier=Modifier.fillMaxWidth()) { Text("기존 타임라인 편집기 열기") }
         }
     }
     if(deleteId!=null) AlertDialog(onDismissRequest={deleteId=null},title={Text("프로젝트 삭제?")},
@@ -143,11 +142,14 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var output by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf("") }
     var playingIndex by remember { mutableIntStateOf(-1) }
+    var playbackGeneration by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     val busy=job!=null||importing
     val playing=playback!=null
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showTrim by rememberSaveable { mutableStateOf(false) }
     val latest by rememberUpdatedState(d)
-    fun stop() { playback?.cancel();playback=null;playingIndex=-1 }
+    fun stop() { playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
     fun change(next:TemplateDraft) {
         stop();output?.parentFile?.deleteRecursively();output=null;status="";update(next)
     }
@@ -184,6 +186,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                     require(info.second>=1000) { "1초 이상 음원을 골라줘." }
                     val old=latest.cards[picked]
+                    showTrim=true
                     patch(picked,old.copy(audio=uri.toString(),audioName=info.first,sourceMs=info.second,startMs=0,
                         durationMs=minOf(old.durationMs,info.second)))
                 } catch(e:CancellationException) { throw e }
@@ -207,6 +210,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     }
     fun preview(all:Boolean) {
         if(playing) { stop();return }
+        val generation=++playbackGeneration
         playback=scope.launch {
             try {
                 d.validate()
@@ -217,7 +221,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 }
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status=e.message?:"음원 재생에 실패했어." }
-            finally { playingIndex=-1;playback=null }
+            finally { if(generation==playbackGeneration) { playingIndex=-1;playback=null } }
         }
     }
     fun export() {
@@ -257,7 +261,10 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             finally {job=null}
         }
     }
-    Column(modifier.fillMaxSize().padding(horizontal=16.dp)) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val previewHeight=minOf(240.dp,maxHeight*0.30f)
+    val showPreview=maxHeight>410.dp
+    Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick=close,enabled=!busy&&!playing) { Text("‹ 목록") }
             Column(Modifier.weight(1f)) {
@@ -265,19 +272,20 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("자동 저장 · ${templateSeconds(d.totalMs)}초 / 59초",fontSize=12.sp,color=if(d.totalMs>59000)Color(0xffff6671) else Muted)
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-                TemplateImage(d,if(playingIndex>=0)playingIndex else i,Modifier.height(340.dp).aspectRatio(9f/16))
-            }
+        if(showPreview) {
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+            TemplateImage(d,if(playingIndex>=0)playingIndex else i,Modifier.height(previewHeight).aspectRatio(9f/16))
+        }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "선택 곡 미리듣기") }
-                Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 미리보기") }
+                OutlinedButton(onClick={preview(false)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "현재 곡 듣기") }
+                Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
             }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(status.isNotBlank()) Text(status,color=if(status.contains("실패")||status.contains("초과"))Color(0xffff7777) else Lime,fontSize=13.sp)
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("01 / 영상 제목",fontWeight=FontWeight.Bold,color=Muted)
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
-            OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
             HorizontalDivider()
             Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -303,7 +311,11 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
             OutlinedButton(onClick={stop();target=i;audioPicker.launch(arrayOf("audio/*","video/mp4"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text(if(card.audio.isBlank())"음악 파일 선택" else "음악 파일 변경")}
             if(card.audio.isNotBlank()) {
-                Text(card.audioName,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Text(card.audioName,Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
+                    TextButton(onClick={showTrim=!showTrim}) { Text(if(showTrim)"접기" else "구간 조절") }
+                }
+                if(showTrim) {
                 val maxStart=(card.sourceMs-card.durationMs).coerceAtLeast(0L)
                 Text("음원 시작 위치: ${templateSeconds(card.startMs)}초 / ${templateSeconds(card.sourceMs)}초",fontSize=13.sp)
                 Slider(value=card.startMs.toFloat().coerceIn(0f,maxStart.coerceAtLeast(1L).toFloat()),
@@ -317,6 +329,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                 }
                 TextButton(onClick={patch(i,card.copy(audio="",audioName="",sourceMs=0,startMs=0))},enabled=!busy) { Text("음원 제거") }
+                }
             }
             val remaining=(59000-(d.totalMs-card.durationMs)).coerceAtLeast(1000)
             val maxLength=minOf(remaining,if(card.audio.isBlank())59000 else (card.sourceMs-card.startMs).coerceAtLeast(1000))
@@ -325,13 +338,16 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 onValueChange={patch(i,card.copy(durationMs=((it/100).roundToLong()*100).coerceIn(1000,maxLength)))},
                 valueRange=1000f..maxLength.coerceAtLeast(1001).toFloat(),enabled=!busy&&maxLength>1000)
             HorizontalDivider()
-            Text("03 / 사운드 설정",fontWeight=FontWeight.Bold,color=Muted)
+            TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
+            if(showSettings) {
+            OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("곡 전환 시 짧은 페이드 인/아웃",Modifier.weight(1f))
                 Switch(checked=d.fade,onCheckedChange={change(d.copy(fade=it))},enabled=!busy)
             }
             Text("음량 ${(d.volume*100).toInt()}%")
             Slider(d.volume,{change(d.copy(volume=it))},enabled=!busy)
+            }
             Spacer(Modifier.height(8.dp))
         }
         if(output!=null) {
@@ -343,6 +359,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Text(if(busy)"처리 중…" else "MP4 만들기 · ${templateSeconds(d.totalMs)}초")
         }
         if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
+    }
     }
 }
 private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float) {
