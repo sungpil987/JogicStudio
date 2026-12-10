@@ -5,15 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoGeometryTest {
-    @Test fun allAspectRatiosFitWithoutStretchingOrCoveringText() {
+    @Test fun allAspectRatiosFillWindowWithoutStretchingAtDefaultZoom() {
         for((w,h) in listOf(1920 to 1080,1080 to 1920,1080 to 1080,3840 to 360,360 to 3840)) {
-            for(percent in listOf(25,50,75,100)) {
+            val full=VideoGeometry.fit(w,h,100)
+            assertTrue(full.width>=VideoGeometry.WIDTH-0.001f)
+            assertTrue(full.height>=VideoGeometry.HEIGHT-0.001f)
+            assertTrue(kotlin.math.abs(full.width-VideoGeometry.WIDTH)<.001f || kotlin.math.abs(full.height-VideoGeometry.HEIGHT)<.001f)
+            for(percent in listOf(25,50,75,100,400)) {
                 val f=VideoGeometry.fit(w,h,percent)
-                assertTrue(f.width<=VideoGeometry.WIDTH+0.001f)
-                assertTrue(f.height<=VideoGeometry.HEIGHT+0.001f)
-                assertTrue(540f-f.width/2>=VideoGeometry.LEFT-0.001f)
-                assertTrue(960f-f.height/2>=VideoGeometry.TOP-0.001f)
-                assertTrue(960f+f.height/2<=VideoGeometry.BOTTOM+0.001f)
                 assertEquals(w.toFloat()/h,f.width/f.height,0.001f)
             }
         }
@@ -45,7 +44,8 @@ class VideoGeometryTest {
         assertEquals(-.3f,window.ndcX,0.01f)
         assertEquals(.35f,window.ndcY,0.01f)
         val fit=VideoGeometry.fit(1920,1080,100,window)
-        assertEquals(540f,fit.width,0.01f)
+        assertEquals(480f,fit.height,0.01f)
+        assertTrue(fit.width>=window.width)
         assertEquals(1920f/1080f,fit.width/fit.height,0.001f)
         val draft=TemplateDraft(style=TemplateStyle.VIDEO_CUSTOM,custom=CustomLayout().withBox(CustomLayer.VIDEO,box))
         assertEquals(window,VideoGeometry.window(draft))

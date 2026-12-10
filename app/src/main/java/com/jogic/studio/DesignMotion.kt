@@ -20,7 +20,7 @@ internal fun TemplateDraft.motionFrame(index:Int,localMs:Long):PicksMotion.Frame
 }
 internal fun TemplateDraft.waveCard(index:Int):TemplateCard {
     val card=cards[index]
-    return if(style.isVideo)card.copy(audio=if(card.videoHasAudio)card.video else "",startMs=0L,fadeInMs=0L,fadeOutMs=0L) else card
+    return if(style.isVideo)card.copy(audio=if(card.videoHasAudio)card.video else "",startMs=card.videoTrimStartMs,fadeInMs=0L,fadeOutMs=0L) else card
 }
 internal fun TemplateDraft.coverWindow(index:Int):VideoGeometry.Window?=when(style) {
     TemplateStyle.PICKS -> VideoGeometry.Window(65f,480f,840f,840f)

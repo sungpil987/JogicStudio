@@ -40,14 +40,21 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
             if(draft.style.isVideo) {
                 val card=draft.cards.single()
                 val info=videoInfo(context,Uri.parse(card.video))
-                require(kotlin.math.abs(info.durationMs-card.durationMs)<=200) { "원본 영상이 변경되었어. 다시 선택해줘." }
+                require(kotlin.math.abs(info.durationMs-card.videoSourceMs)<=200) { "원본 영상이 변경되었어. 다시 선택해줘." }
                 val overlay=renderTemplate(context,draft,0,videoOverlay=true,picksBodyOnly=draft.style.usesDesignMotion)
                 videoOverlay=overlay
                 val effect=if(draft.style.usesDesignMotion) {
                     val samples=if(draft.waveform && card.videoHasAudio) WaveAnalyzer.read(context,draft.waveCard(0)) else null
                     SingleVideoMotionOverlay(context,draft,overlay,samples).also { singleVideoOverlay=it }
                 } else BitmapOverlay.createStaticBitmapOverlay(overlay)
-                val item=EditedMediaItem.Builder(MediaItem.fromUri(card.video))
+                val mediaBuilder=MediaItem.Builder().setUri(card.video)
+                if(card.videoTrimStartMs!=0L || card.durationMs!=card.videoSourceMs) {
+                    mediaBuilder.setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(card.videoTrimStartMs)
+                        .setEndPositionMs((card.videoTrimStartMs+card.durationMs).coerceAtMost(info.durationMs)).build())
+                }
+                val media=mediaBuilder.build()
+                val item=EditedMediaItem.Builder(media)
                     .setEffects(Effects(emptyList(),listOf(CenterVideoTransformation(card.videoSize,VideoGeometry.window(draft)),
                         OverlayEffect(listOf(effect)))))
                     .build()

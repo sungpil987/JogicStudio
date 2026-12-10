@@ -74,10 +74,10 @@ internal fun VideoClipPreview(card:TemplateCard,window:VideoGeometry.Window,play
     val done by rememberUpdatedState(onDone)
     val error by rememberUpdatedState(onError)
     var poster by remember(card.video) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(card.video,if(playing) null else positionMs) {
+    LaunchedEffect(card.video,card.videoTrimStartMs,if(playing) null else positionMs) {
         if(playing) return@LaunchedEffect
         delay(80)
-        val frameUs=positionMs.coerceIn(0L,(card.durationMs-1).coerceAtLeast(0L))*1000
+        val frameUs=(card.videoTrimStartMs+positionMs.coerceIn(0L,(card.durationMs-1).coerceAtLeast(0L)))*1000
         poster=withContext(Dispatchers.IO) {
             runCatching {
                 val m=MediaMetadataRetriever()
@@ -112,7 +112,7 @@ internal fun VideoClipPreview(card:TemplateCard,window:VideoGeometry.Window,play
             if(playing) key(card.video,generation) {
                 AndroidView(factory={ ctx ->
                     CroppedVideoView(ctx,Uri.parse(card.video),fit.width/window.width,fit.height/window.height,
-                        startMs,{ position(it) },{ done() },{ error() })
+                        card.videoTrimStartMs+startMs,card.videoTrimStartMs,card.durationMs,{ position(it) },{ done() },{ error() })
                 },modifier=Modifier.fillMaxSize(),update={ view ->
                     view.setZoom(fit.width/window.width,fit.height/window.height)
                 },onReset=null,onRelease={ it.releaseVideo() })
@@ -124,7 +124,7 @@ internal fun VideoClipPreview(card:TemplateCard,window:VideoGeometry.Window,play
 /** A TextureView is clipped by its own viewport (unlike a SurfaceView). */
 private class CroppedVideoView(
     context:Context,private val uri:Uri,private var sx:Float,private var sy:Float,
-    private val startMs:Long,private val position:(Long)->Unit,private val done:()->Unit,private val failed:()->Unit
+    private val startMs:Long,private val trimStartMs:Long,private val trimDurationMs:Long,private val position:(Long)->Unit,private val done:()->Unit,private val failed:()->Unit
 ):TextureView(context),TextureView.SurfaceTextureListener {
     private var player:MediaPlayer?=null
     private var surface:Surface?=null
@@ -133,7 +133,9 @@ private class CroppedVideoView(
         override fun run() {
             val p=player ?: return
             try {
-                position(p.currentPosition.toLong())
+                val local=(p.currentPosition.toLong()-trimStartMs).coerceIn(0L,trimDurationMs)
+                position(local)
+                if(local>=trimDurationMs) { p.pause();done();return }
                 if(player===p) handler.postDelayed(this,50)
             } catch(e:Exception) { if(player===p) failed() }
         }

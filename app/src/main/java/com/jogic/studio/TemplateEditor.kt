@@ -197,7 +197,7 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
     val width=renderWidth.coerceAtMost(720)
     var bodies by remember(draft,width) { mutableStateOf<List<Bitmap?>>(emptyList()) }
     val audioKeys=draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) }
-    val videoKeys=draft.cards.map { it.coverVideo to it.coverVideoMs }
+    val videoKeys=draft.cards.map { Triple(it.coverVideo,it.coverVideoMs,it.coverVideoStartMs) }
     var waves by remember(audioKeys,draft.waveform) { mutableStateOf<Map<Int,WaveSamples>>(emptyMap()) }
     var videos by remember(videoKeys) { mutableStateOf<Map<Int,Bitmap>>(emptyMap()) }
     val currentIndex by rememberUpdatedState(index)
@@ -225,8 +225,8 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
                     val needed=(if(draft.style==TemplateStyle.VS)videoKeys.indices.toList() else listOf(n,n+1)).filter { it in videoKeys.indices && videoKeys[it].first.isNotBlank() }
                     readers.keys.filter { it !in needed }.forEach { readers.remove(it)?.close() }
                     needed.mapNotNull { which ->
-                        val (uri,length)=videoKeys[which]
-                        val reader=readers.getOrPut(which) { CoverVideoFrames(context,Uri.parse(uri),length,360) }
+                        val (uri,length,start)=videoKeys[which]
+                        val reader=readers.getOrPut(which) { CoverVideoFrames(context,Uri.parse(uri),length,360,start) }
                         val frame=runCatching { reader.frame(if(which==n)ms else 0L) }.getOrNull()
                         frame?.let { which to it }
                     }.toMap()
@@ -264,12 +264,13 @@ private fun VideoMotionPreview(draft:TemplateDraft,modifier:Modifier,renderWidth
     val context=LocalContext.current
     val card=draft.cards[0]
     var body by remember(draft,renderWidth) { mutableStateOf<Bitmap?>(null) }
-    var samples by remember(card.video,card.durationMs,draft.waveform) { mutableStateOf<WaveSamples?>(null) }
+    var samples by remember(card.video,card.videoTrimStartMs,card.durationMs,draft.waveform) { mutableStateOf<WaveSamples?>(null) }
     LaunchedEffect(draft,renderWidth) {
         body=withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,0,renderWidth,videoOverlay=card.video.isNotBlank(),picksBodyOnly=true) }.getOrNull() }
     }
-    LaunchedEffect(card.video,card.durationMs,draft.waveform) {
+    LaunchedEffect(card.video,card.videoTrimStartMs,card.durationMs,draft.waveform) {
         if(draft.waveform && card.videoHasAudio)try {
+            delay(180)
             samples=withContext(Dispatchers.IO) { WaveAnalyzer.read(context,draft.waveCard(0)) }
         } catch(e:CancellationException) { throw e } catch(_:Exception) { samples=WaveSamples.EMPTY }
     }
@@ -288,6 +289,58 @@ private fun VideoMotionPreview(draft:TemplateDraft,modifier:Modifier,renderWidth
 }
 
 private fun templateSeconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
+
+@Composable
+private fun VideoZoomControls(percent:Int,enabled:Boolean,onZoom:(Int)->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("영상 확대·축소",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+        Text("${percent}%",color=Lime,fontWeight=FontWeight.Bold)
+    }
+    Slider(value=percent.toFloat(),onValueChange={onZoom(it.roundToLong().toInt().coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM))},
+        valueRange=VideoGeometry.MIN_ZOOM.toFloat()..VideoGeometry.MAX_ZOOM.toFloat(),enabled=enabled)
+    Text("100%는 영역 꽉 채움 · 확대 시 잘림 · 축소 시 여백 · 글씨는 그대로",color=Muted,fontSize=12.sp)
+    TextButton(onClick={onZoom(100)},enabled=enabled) { Text("기본 크기로") }
+}
+@Composable
+private fun VideoStartControls(uri:String,sourceMs:Long,startMs:Long,enabled:Boolean,onStart:(Long)->Unit) {
+    val context=LocalContext.current
+    var poster by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(uri,startMs) {
+        delay(120)
+        poster=withContext(Dispatchers.IO) {
+            runCatching {
+                val m=android.media.MediaMetadataRetriever()
+                try {
+                    m.setDataSource(context,Uri.parse(uri))
+                    if(Build.VERSION.SDK_INT>=27) {
+                        val rawW=m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 360
+                        val rawH=m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 360
+                        val rotation=m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                        val w=if(rotation==90 || rotation==270)rawH else rawW
+                        val h=if(rotation==90 || rotation==270)rawW else rawH
+                        val scale=minOf(1f,360f/maxOf(w,h).coerceAtLeast(1))
+                        m.getScaledFrameAtTime(startMs*1000L,android.media.MediaMetadataRetriever.OPTION_CLOSEST,
+                            (w*scale).toInt().coerceAtLeast(1),(h*scale).toInt().coerceAtLeast(1))
+                    } else m.getFrameAtTime(startMs*1000L,android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                } finally { m.release() }
+            }.getOrNull()
+        }
+    }
+    val maxStart=VideoTrim.maxStart(sourceMs)
+    Text("영상 시작 위치: ${templateSeconds(startMs)}초 / ${templateSeconds(sourceMs)}초",fontWeight=FontWeight.Bold)
+    poster?.let { Image(it.asImageBitmap(),contentDescription="선택한 영상 시작 프레임",modifier=Modifier.fillMaxWidth().height(120.dp).background(Color.Black),contentScale=ContentScale.Fit) }
+    Slider(value=startMs.toFloat().coerceIn(0f,maxStart.coerceAtLeast(1L).toFloat()),
+        onValueChange={onStart(((it/100).roundToLong()*100L).coerceIn(0L,maxStart))},
+        valueRange=0f..maxStart.coerceAtLeast(1L).toFloat(),enabled=enabled&&maxStart>0)
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        listOf(-5000L,-100L,100L,5000L).forEach { delta->
+            OutlinedButton(onClick={onStart((startMs+delta).coerceIn(0L,maxStart))},enabled=enabled&&maxStart>0,
+                contentPadding=PaddingValues(8.dp),modifier=Modifier.weight(1f)) {
+                Text(if(delta>0)"+${templateSeconds(delta)}" else "-${templateSeconds(-delta)}",fontSize=12.sp)
+            }
+        }
+    }
+}
 
 @Composable
 private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier) {
@@ -332,7 +385,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         stop()
         val previous=latest.cards.getOrNull(index)
         val updated=next.cards.getOrNull(index)
-        playheadMs=if(updated==null || previous==null || previous.audio!=updated.audio || previous.video!=updated.video || previous.startMs!=updated.startMs) 0L
+        playheadMs=if(updated==null || previous==null || previous.audio!=updated.audio || previous.video!=updated.video || previous.startMs!=updated.startMs || previous.videoTrimStartMs!=updated.videoTrimStartMs || previous.coverVideoStartMs!=updated.coverVideoStartMs) 0L
             else playheadMs.coerceIn(0L,updated.durationMs)
         output?.parentFile?.deleteRecursively();output=null;status="";update(next)
     }
@@ -356,7 +409,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         if(uri!=null) try {
             ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val old=latest.cards[target]
-            patch(target,old.copy(cover=uri.toString(),coverVideo="",coverVideoName="",coverVideoMs=0L))
+            patch(target,old.copy(cover=uri.toString(),coverVideo="",coverVideoName="",coverVideoMs=0L,coverVideoSize=100,coverVideoStartMs=0L))
         } catch(e:Exception) { status="이미지를 불러올 수 없어. 다시 골라줘." }
     }
     val coverVideoPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -373,7 +426,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         name to metadata
                     }
                     val old=latest.cards[picked]
-                    val updated=old.copy(coverVideo=uri.toString(),coverVideoName=name,coverVideoMs=info.durationMs)
+                    val updated=old.copy(coverVideo=uri.toString(),coverVideoName=name,coverVideoMs=info.durationMs,coverVideoSize=100,coverVideoStartMs=0L)
                     if(latest.style==TemplateStyle.VINYL && !latest.vinylSleeve)change(latest.copy(vinylSleeve=true,cards=latest.cards.mapIndexed { n,c->if(n==picked)updated else c }))
                     else patch(picked,updated)
                     if(picked==0)playheadMs=PicksMotion.introEnd(old.durationMs)
@@ -420,7 +473,8 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         name to metadata
                     }
                     patch(0,latest.cards[0].copy(video=uri.toString(),videoName=name,videoWidth=info.width,videoHeight=info.height,
-                        videoHasAudio=info.hasAudio,durationMs=info.durationMs,sourceMs=info.durationMs))
+                        videoHasAudio=info.hasAudio,videoSize=100,videoTrimStartMs=0L,durationMs=info.durationMs,sourceMs=info.durationMs))
+                    playheadMs=PicksMotion.introEnd(info.durationMs)
                 } catch(e:CancellationException) { throw e }
                 catch(e:Exception) { status=e.message?:"동영상을 읽을 수 없어." }
                 finally { importing=false }
@@ -610,15 +664,19 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 if(card.video.isNotBlank()) {
                     Text(card.videoName,fontWeight=FontWeight.Bold,maxLines=2)
                     Text("${card.videoWidth} × ${card.videoHeight} · ${templateSeconds(card.durationMs)}초 · ${if(card.videoHasAudio) "원본 소리 유지" else "무음 영상"}",fontSize=12.sp,color=Muted)
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        Text(if(d.style.isCustom)"동영상 확대·축소" else "중앙 영상 크기",Modifier.weight(1f),fontWeight=FontWeight.Bold)
-                        Text("${card.videoSize}%",color=Lime,fontWeight=FontWeight.Bold)
+                    VideoZoomControls(card.videoSize,!busy) { zoom ->
+                        patch(0,latest.cards[0].copy(videoSize=zoom))
+                        if(playheadMs<PicksMotion.introEnd(card.durationMs))playheadMs=PicksMotion.introEnd(card.durationMs)
                     }
-                    Slider(value=card.videoSize.toFloat(),onValueChange={patch(0,latest.cards[0].copy(videoSize=it.roundToLong().toInt().coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM)))},
-                        valueRange=VideoGeometry.MIN_ZOOM.toFloat()..VideoGeometry.MAX_ZOOM.toFloat(),enabled=!busy)
-                    Text(if(d.style.isCustom)"100%는 지정한 영상 영역 맞춤 · 확대하면 영역 밖은 잘려" else "100%는 원본 전체 맞춤 · 그 이상은 중앙 확대 및 잘림 · 글씨는 보호돼",color=Muted,fontSize=12.sp)
-                    TextButton(onClick={patch(0,card.copy(videoSize=100))},enabled=!busy) { Text("기본 크기로") }
-                } else Text("1초~3분 영상 지원. 원본 전체와 소리를 그대로 사용해.",color=Muted,fontSize=12.sp)
+                    VideoStartControls(card.video,card.videoSourceMs,card.videoTrimStartMs,!busy,
+                        onStart={ ms->patch(0,latest.cards[0].withVideoTrimStart(ms)) })
+                    val maxLength=(card.videoSourceMs-card.videoTrimStartMs).coerceAtLeast(1000L)
+                    Text("영상 재생 길이: ${templateSeconds(card.durationMs)}초 · 끝 ${templateSeconds(card.videoTrimStartMs+card.durationMs)}초",fontWeight=FontWeight.Bold)
+                    Slider(value=card.durationMs.toFloat(),onValueChange={patch(0,latest.cards[0].withVideoTrimLength((it/100).roundToLong()*100L))},
+                        valueRange=1000f..maxLength.coerceAtLeast(1001L).toFloat(),enabled=!busy&&maxLength>1000L)
+                    TextButton(onClick={patch(0,latest.cards[0].copy(videoTrimStartMs=0L,durationMs=card.videoSourceMs))},enabled=!busy) { Text("원본 전체 구간으로") }
+
+                } else Text("1초~3분 영상 지원. 원하는 시작점과 길이를 선택하고 원본 소리를 유지해.",color=Muted,fontSize=12.sp)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("오디오 파형",fontWeight=FontWeight.Bold)
@@ -692,7 +750,15 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 if(card.coverVideo.isNotBlank()) {
                     Text(card.coverVideoName,fontWeight=FontWeight.Bold,maxLines=2)
                     Text("커버 영역 중앙 채움 · 음소거 · 짧은 영상은 반복 재생",fontSize=12.sp,color=Muted)
-                    TextButton(onClick={patch(i,card.copy(coverVideo="",coverVideoName="",coverVideoMs=0L))},enabled=!busy) { Text("영상 제거 / 기존 사진으로 돌아가기") }
+                    VideoZoomControls(card.coverVideoSize,!busy) { zoom ->
+                        patch(i,latest.cards[i].copy(coverVideoSize=zoom))
+                        if(i==0 && playheadMs<PicksMotion.introEnd(card.durationMs))playheadMs=PicksMotion.introEnd(card.durationMs)
+                    }
+                    VideoStartControls(card.coverVideo,card.coverVideoMs,card.coverVideoStartMs,!busy,
+                        onStart={ms->patch(i,latest.cards[i].copy(coverVideoStartMs=VideoTrim.start(card.coverVideoMs,ms)))})
+                    Text("선택한 시작 위치부터 끝까지 재생 · 짧으면 그 구간 반복 · 카드 음악은 유지",fontSize=12.sp,color=Muted)
+
+                    TextButton(onClick={patch(i,card.copy(coverVideo="",coverVideoName="",coverVideoMs=0L,coverVideoSize=100,coverVideoStartMs=0L))},enabled=!busy) { Text("영상 제거 / 기존 사진으로 돌아가기") }
                 }
             }
             OutlinedButton(onClick={stop();target=i;audioPicker.launch(arrayOf("audio/*","video/mp4"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text(if(card.audio.isBlank())"음악 파일 선택" else "음악 파일 변경")}

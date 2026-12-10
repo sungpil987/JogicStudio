@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.PorterDuff
 import androidx.annotation.OptIn
@@ -35,11 +34,13 @@ internal class PicksMotionPainter(private val context:Context,private val draft:
             for(n in covers) {
                 val w=draft.coverWindow(n) ?: continue
                 val v=video(n,if(n==which) time else 0L) ?: continue
-                val ratio=w.width/w.height
-                val sw=minOf(v.width,(v.height*ratio).toInt()).coerceAtLeast(1)
-                val sh=minOf(v.height,(v.width/ratio).toInt()).coerceAtLeast(1)
-                val l=(v.width-sw)/2;val t=(v.height-sh)/2
-                canvas.drawBitmap(v,Rect(l,t,l+sw,t+sh),RectF(w.left,w.top,w.left+w.width,w.top+w.height),paint)
+                val fit=VideoGeometry.fit(v.width,v.height,draft.cards[n].coverVideoSize,w)
+                canvas.save()
+                canvas.clipRect(w.left,w.top,w.left+w.width,w.top+w.height)
+                paint.color=Color.BLACK
+                canvas.drawRect(w.left,w.top,w.left+w.width,w.top+w.height,paint)
+                canvas.drawBitmap(v,null,RectF(w.centerX-fit.width/2,w.centerY-fit.height/2,w.centerX+fit.width/2,w.centerY+fit.height/2),paint)
+                canvas.restore()
             }
             canvas.drawBitmap(image,null,RectF(0f,0f,1080f,1920f),paint)
             if(draft.style==TemplateStyle.VINYL)disc(which)?.let { vinyl.draw(canvas,it,time) }
@@ -77,7 +78,7 @@ internal class PicksMotionOverlay(private val context:Context,private val draft:
         if(card.coverVideo.isBlank())return null
         val reader=videoReaders[index] ?: run {
             while(videoReaders.size>=2) { val entry=videoReaders.entries.first();entry.value.close();videoReaders.remove(entry.key) }
-            CoverVideoFrames(context,Uri.parse(card.coverVideo),card.coverVideoMs).also { videoReaders[index]=it }
+            CoverVideoFrames(context,Uri.parse(card.coverVideo),card.coverVideoMs,startMs=card.coverVideoStartMs).also { videoReaders[index]=it }
         }
         return requireNotNull(reader.frame(time)) { "카드 ${index+1} 동영상 프레임을 읽을 수 없어." }
     }

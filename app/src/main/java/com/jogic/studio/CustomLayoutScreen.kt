@@ -127,11 +127,12 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     PositionSlider("상하 위치",box.y,0,100-box.h) { changeBox(box.copy(y=it)) }
                     PositionSlider("가로 크기",box.w,5,100) { changeBox(box.copy(w=it)) }
                     PositionSlider("세로 크기",box.h,2,100) { changeBox(box.copy(h=it)) }
-                    if(selected==CustomLayer.VIDEO) {
+                    if(selected==CustomLayer.VIDEO || (selected==CustomLayer.COVER && draft.cards[index].coverVideo.isNotBlank())) {
                         val card=draft.cards[index]
-                        PositionSlider("영상 확대",card.videoSize,VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM) { percent ->
+                        val cover=selected==CustomLayer.COVER
+                        PositionSlider("영상 확대·축소",if(cover)card.coverVideoSize else card.videoSize,VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM) { percent ->
                             val current=latestDraft
-                            latestUpdate(current.copy(cards=current.cards.mapIndexed { n,c -> if(n==index)c.copy(videoSize=percent) else c }))
+                            latestUpdate(current.copy(cards=current.cards.mapIndexed { n,c -> if(n==index) { if(cover)c.copy(coverVideoSize=percent) else c.copy(videoSize=percent) } else c }))
                         }
                         Text("영상을 배치하고 확대해도 글씨는 위에 표시돼.",color=Muted,fontSize=12.sp)
                     }

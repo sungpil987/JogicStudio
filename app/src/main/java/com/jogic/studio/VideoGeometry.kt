@@ -22,10 +22,10 @@ internal object VideoGeometry {
     fun window(box:LayerBox)=Window(box.left,box.top,box.width,box.height)
     fun window(draft:TemplateDraft)=if(draft.style==TemplateStyle.VIDEO_CUSTOM) window(draft.custom.box(CustomLayer.VIDEO)) else DEFAULT
     data class Fit(val width:Float,val height:Float)
-    // 100% fits the whole source. Above 100%, center-crop at the fixed safe window.
+    // 100% fills the window without stretching; lower values zoom out, higher values crop.
     fun fit(width:Int,height:Int,percent:Int,window:Window=DEFAULT):Fit {
         if(width<=0 || height<=0) return Fit(0f,0f)
-        val factor = minOf(window.width/width, window.height/height) * percent.coerceIn(MIN_ZOOM,MAX_ZOOM)/100f
+        val factor = maxOf(window.width/width, window.height/height) * percent.coerceIn(MIN_ZOOM,MAX_ZOOM)/100f
         return Fit(width*factor,height*factor)
     }
 }

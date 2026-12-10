@@ -33,14 +33,15 @@ internal data class TemplateCard(
     val videoHasAudio: Boolean = false, val videoSize: Int = 100,
     val vinylText: VinylTextSettings = VinylTextSettings(),
     val textSlots: SlotSettings = SlotSettings(),
-    val coverVideo:String="",val coverVideoName:String="",val coverVideoMs:Long=0L
+    val coverVideo:String="",val coverVideoName:String="",val coverVideoMs:Long=0L,
+    val coverVideoSize:Int=100,val coverVideoStartMs:Long=0L,val videoTrimStartMs:Long=0L
 ) {
     fun json() = JSONObject().put("title",title).put("artist",artist).put("detail",detail)
         .put("cover",cover).put("audio",audio).put("audioName",audioName)
         .put("sourceMs",sourceMs).put("startMs",startMs).put("durationMs",durationMs)
         .put("fadeInMs",fadeInMs).put("fadeOutMs",fadeOutMs)
         .put("video",video).put("videoName",videoName).put("videoWidth",videoWidth).put("videoHeight",videoHeight)
-        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize).put("vinylText",vinylText.json()).put("textSlots",textSlots.json()).put("coverVideo",coverVideo).put("coverVideoName",coverVideoName).put("coverVideoMs",coverVideoMs)
+        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize).put("vinylText",vinylText.json()).put("textSlots",textSlots.json()).put("coverVideo",coverVideo).put("coverVideoName",coverVideoName).put("coverVideoMs",coverVideoMs).put("coverVideoSize",coverVideoSize).put("coverVideoStartMs",coverVideoStartMs).put("videoTrimStartMs",videoTrimStartMs)
     companion object {
         fun read(j: JSONObject) = TemplateCard(j.optString("title"),j.optString("artist"),
             j.optString("detail"),j.optString("cover"),j.optString("audio"),j.optString("audioName"),
@@ -49,7 +50,7 @@ internal data class TemplateCard(
             j.optLong("fadeInMs",500).coerceIn(0,3000),
             j.optLong("fadeOutMs",800).coerceIn(0,3000),
             j.optString("video"),j.optString("videoName"),j.optInt("videoWidth"),j.optInt("videoHeight"),
-            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")),j.optString("coverVideo"),j.optString("coverVideoName"),j.optLong("coverVideoMs").coerceAtLeast(0L))
+            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")),j.optString("coverVideo"),j.optString("coverVideoName"),j.optLong("coverVideoMs").coerceAtLeast(0L),j.optInt("coverVideoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),j.optLong("coverVideoStartMs").coerceAtLeast(0L),j.optLong("videoTrimStartMs").coerceAtLeast(0L))
     }
 }
 internal data class TemplateDraft(
@@ -78,13 +79,14 @@ internal data class TemplateDraft(
             val c=cards.single()
             require(c.video.isNotBlank()) { "먼저 동영상을 선택해줘." }
             require(c.videoWidth>0 && c.videoHeight>0 && c.durationMs in 1000..MAX_VIDEO_MS) { "1초~3분 길이의 영상을 골라줘." }
+            require(c.videoTrimStartMs>=0 && c.videoTrimStartMs+c.durationMs<=c.videoSourceMs) { "동영상 재생 구간을 확인해줘." }
             return
         }
         require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
         cards.forEachIndexed { i,c ->
             require(c.durationMs in 1000..59000) { "${i+1}번 카드 길이를 확인해줘." }
-            if(style.usesPageMotion && c.coverVideo.isNotBlank()) require(c.coverVideoMs>0) { "${i+1}번 커버 영상을 다시 골라줘." }
+            if(style.usesPageMotion && c.coverVideo.isNotBlank()) require(c.coverVideoMs>=1000 && c.coverVideoStartMs in 0..VideoTrim.maxStart(c.coverVideoMs)) { "${i+1}번 커버 영상을 다시 골라줘." }
             require(c.audio.isBlank() || c.startMs + c.durationMs <= c.sourceMs) {
                 "${i+1}번 음원 구간이 음악 길이를 초과했어."
             }
