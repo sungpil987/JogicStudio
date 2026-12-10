@@ -65,8 +65,8 @@ internal fun loadVinylDisc(context:Context,card:TemplateCard,mode:VinylArt):Bitm
             if(mode!=VinylArt.LABEL || card.cover.isBlank()) {
                 p.color=0xff38281f.toInt();p.textAlign=Paint.Align.CENTER
                 p.typeface=Typeface.create("sans-serif-condensed",Typeface.BOLD);p.textSize=29f
-                canvas.drawText("JOGIC",360f,320f,p)
-                p.textSize=17f;canvas.drawText("33⅓ RPM",360f,421f,p)
+                // No automatic channel branding on the label.
+                // Keep the label free of automatic text.
                 p.textAlign=Paint.Align.LEFT
                 p.strokeWidth=3f;canvas.drawLine(360f,265f,360f,278f,p)
             }

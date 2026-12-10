@@ -137,18 +137,19 @@ internal object WaveAnalyzer {
 
 /** The same 1080x1920-coordinate drawing used in preview and in the exported video. */
 internal class WavePainter(draft:TemplateDraft) {
-    private val layout=if(draft.style==TemplateStyle.CUSTOM) draft.custom.box(CustomLayer.WAVE) else null
+    private val layout=if(draft.style.isCustom) draft.custom.box(CustomLayer.WAVE) else null
     private val tint=draft.resolvedWaveColor
     private val vinyl=draft.style==TemplateStyle.VINYL
+    private val fixedVideo=draft.style.isVideo && !draft.style.isCustom
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     fun draw(canvas:Canvas,samples:WaveSamples,localMs:Long,card:TemplateCard,fade:Boolean,volume:Float) {
         if(card.audio.isBlank() || layout?.visible==false) return
         val gain=FadeEnvelope(card.durationMs,if(fade)card.fadeInMs else 0L,if(fade)card.fadeOutMs else 0L,volume).gainAt(localMs)
         val bars=SPECTRUM_BANDS*2
         val x0=layout?.left ?: 65f
-        val width=layout?.width ?: 840f
-        val center=layout?.let { it.top+it.height/2f } ?: 1865f
-        val maxHeight=if(vinyl) VinylWaveLayout.maxHeight(TextRole.DETAIL !in card.vinylText.hidden && (card.vinylText.overrides[TextRole.DETAIL] ?: card.detail).isNotBlank()) else layout?.height ?: 80f
+        val width=layout?.width ?: if(fixedVideo)950f else 840f
+        val center=layout?.let { it.top+it.height/2f } ?: if(fixedVideo)1890f else 1865f
+        val maxHeight=if(vinyl) VinylWaveLayout.maxHeight(TextRole.DETAIL !in card.vinylText.hidden && (card.vinylText.overrides[TextRole.DETAIL] ?: card.detail).isNotBlank()) else layout?.height ?: if(fixedVideo)44f else 80f
         val step=width/bars
         val gap=(step*(if(vinyl)0.18f else 0.34f)).coerceAtMost(6f)
         paint.color=tint

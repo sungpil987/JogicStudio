@@ -8,9 +8,9 @@ class VinylTextTest {
         cards=listOf(TemplateCard(title="Sweet Life",artist="Frank Ocean"),TemplateCard(title="Another Song")))
     @Test fun absentSettingsPreserveExistingLabelsAndDynamicNumbers() {
         assertEquals(VinylTextSettings(),VinylTextSettings.read(null))
-        assertEquals("JOGIC / RECORD CLUB",draft.vinylRenderedText(0,TextRole.BRAND))
+        assertEquals("JOGIC / RECORD CLUB",draft.vinylTextValue(0,TextRole.BRAND))
         assertEquals("SIDE A  /  02",draft.vinylRenderedText(1,TextRole.ACCENT))
-        assertEquals("COLLECTION  /  002",draft.vinylRenderedText(0,TextRole.META))
+        assertEquals("COLLECTION  /  002",draft.vinylTextValue(0,TextRole.META))
         assertEquals("Sweet Life",draft.vinylRenderedText(0,TextRole.TRACK))
     }
     @Test fun eachRoleCanBeEditedHiddenAndRestoredWithoutLosingText() {
@@ -29,7 +29,7 @@ class VinylTextTest {
         assertEquals("SIDE A  /  02",changed.vinylRenderedText(1,TextRole.ACCENT))
         assertEquals("SIDE B",changed.copy(cards=changed.cards.reversed()).vinylRenderedText(1,TextRole.ACCENT))
         assertEquals("SIDE A  /  01",changed.withVinylText(0,TextRole.ACCENT,null).vinylRenderedText(0,TextRole.ACCENT))
-        assertEquals("COLLECTION  /  003",changed.copy(episode="003").vinylRenderedText(1,TextRole.META))
+        assertEquals("COLLECTION  /  003",changed.copy(episode="003").vinylTextValue(1,TextRole.META))
     }
     @Test fun editableTitlesStaySynchronizedWithProjectAndCardNames() {
         val changed=draft.withVinylText(0,TextRole.TITLE,"New title").withVinylText(0,TextRole.TRACK,"New track")

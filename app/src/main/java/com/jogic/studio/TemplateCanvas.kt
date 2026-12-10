@@ -98,12 +98,42 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
     fun picksTitle(d:TemplateDraft,progress:Float) {
         typography=d.typography
         val t=progress.coerceIn(0f,1f)
-        val hasHeader=d.renderedSlot(0,TextSlot.BRAND).isNotBlank() || d.renderedSlot(0,TextSlot.HEADER_META).isNotBlank()
-        val settledY=if(hasHeader)235f else 115f
-        val width=(950f+(840f-950f)*t).toInt()
-        val y=960f+(settledY-960f)*t
-        text(d.renderedSlot(0,TextSlot.TITLE),65f,y,width,110f-18f*t,white,2,heavy,
-            role=TextRole.TITLE,maxHeight=230,centerFraction=1f-t,verticalCenterFraction=1f-t)
+        val hasHeader=if(d.style==TemplateStyle.VINYL)d.vinylRenderedText(0,TextRole.BRAND).isNotBlank()
+            else d.renderedSlot(0,TextSlot.BRAND).isNotBlank() || d.renderedSlot(0,TextSlot.HEADER_META).isNotBlank()
+        val box=if(d.style.isCustom)d.custom.box(CustomLayer.TITLE) else null
+        val endX=box?.left ?: 65f
+        val endY=box?.top ?: if(hasHeader) when(d.style) {
+            TemplateStyle.VS->220f
+            TemplateStyle.VINYL->228f
+            TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA->238f
+            else->235f
+        } else 115f
+        val endWidth=box?.width ?: if(d.style.isVideo)950f else 840f
+        val endSize=when(d.style) {
+            TemplateStyle.VS->110f
+            TemplateStyle.VINYL->100f
+            TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA->90f
+            else->92f
+        }
+        val color=when(d.style) {
+            TemplateStyle.VINYL->0xff30241e.toInt()
+            TemplateStyle.VIDEO_CINEMA->ink
+            TemplateStyle.CUSTOM,TemplateStyle.VIDEO_CUSTOM->d.custom.foreground
+            else->white
+        }
+        val face=if(d.style==TemplateStyle.VINYL || d.style==TemplateStyle.VIDEO_CINEMA)serif else heavy
+        val width=(950f+(endWidth-950f)*t).toInt().coerceAtLeast(1)
+        val y=960f+(endY-960f)*t
+        val x=65f+(endX-65f)*t
+        val align=if(box?.centered==true)1f else 1f-t
+        text(d.motionTitleText(),x,y,width,110f+(endSize-110f)*t,color,if(box!=null)4 else 2,face,
+            role=TextRole.TITLE,maxHeight=box?.height?.toInt() ?: 230,centerFraction=align,verticalCenterFraction=1f-t)
+    }
+    private fun videoHole(x:Float,y:Float,w:Float,h:Float) {
+        c.drawRect(x,y,x+w,y+h,Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
+    }
+    private fun motionCover(card:TemplateCard,x:Float,y:Float,w:Float,h:Float,tint:Int,motion:Boolean) {
+        if(motion && card.coverVideo.isNotBlank()) videoHole(x,y,w,h) else cover(card.cover,x,y,w,h,tint)
     }
     fun render(d:TemplateDraft,i:Int,videoOverlay:Boolean = false,picksBodyOnly:Boolean=false) {
         typography=d.typography
@@ -117,8 +147,8 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 val muted=if(light)0xff665c50.toInt() else gray
                 c.drawColor(bg)
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,100f,950,42f,fg,face=heavy,role=TextRole.BRAND,maxHeight=85)
-                line(65f,198f,950f,tint,4f)
-                text(d.renderedSlot(i,TextSlot.TITLE),65f,238f,950,90f,fg,2,if(light)serif else heavy,role=TextRole.TITLE,maxHeight=220)
+                if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank()) line(65f,198f,950f,tint,4f)
+                if(!picksBodyOnly) picksTitle(d,1f)
                 rect(VideoGeometry.LEFT,VideoGeometry.TOP,VideoGeometry.WIDTH,VideoGeometry.HEIGHT,Color.BLACK)
                 if(videoOverlay) {
                     val clear=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
@@ -133,8 +163,8 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 line(65f,1430f,950f,tint,3f)
                 text(d.renderedSlot(i,TextSlot.TRACK),65f,1460f,950,68f,fg,2,if(light)serif else heavy,role=TextRole.TRACK,maxHeight=134)
                 text(d.renderedSlot(i,TextSlot.ARTIST),65f,1600f,950,38f,muted,role=TextRole.ARTIST,maxHeight=62)
-                text(d.renderedSlot(i,TextSlot.DETAIL),65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=145)
-                text(d.renderedSlot(i,TextSlot.FOOTER),65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=50)
+                text(d.renderedSlot(i,TextSlot.DETAIL),65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=125)
+                text(d.renderedSlot(i,TextSlot.FOOTER),65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=35)
             }
             TemplateStyle.PICKS -> {
                 c.drawColor(PicksMotion.BACKGROUND)
@@ -143,7 +173,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank() || d.renderedSlot(i,TextSlot.HEADER_META).isNotBlank())
                     line(65f,190f,840f,0xff555555.toInt())
                 if(!picksBodyOnly) picksTitle(d,1f)
-                if(a.coverVideo.isBlank()) cover(a.cover,65f,480f,840f,840f,tint) else rect(65f,480f,840f,840f,0xff111111.toInt())
+                motionCover(a,65f,480f,840f,840f,tint,picksBodyOnly)
                 text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
                 text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
                 text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
@@ -185,12 +215,12 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 c.drawColor(black)
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,600,59f,tint,face=heavy,role=TextRole.BRAND,maxHeight=105)
                 text(d.renderedSlot(i,TextSlot.HEADER_META),685f,125f,220,30f,white,face=heavy,role=TextRole.META,maxHeight=85)
-                text(d.renderedSlot(i,TextSlot.TITLE),65f,220f,840,110f,white,2,heavy,role=TextRole.TITLE,maxHeight=320)
+                if(!picksBodyOnly) picksTitle(d,1f)
                 d.cards.take(2).forEachIndexed { j,card ->
                     val active=i==j
                     val x=65f + j*440f
                     rect(x-7,550f,427f,427f,if(active) tint else 0xff555555.toInt())
-                    cover(card.cover,x,557f,413f,413f,tint)
+                    motionCover(card,x,557f,413f,413f,tint,picksBodyOnly)
                     text(d.renderedSlot(j,TextSlot.MARK),x,1015f,413,100f,if(active)tint else gray,face=heavy,role=TextRole.ACCENT,maxHeight=120)
                     text(d.renderedSlot(j,TextSlot.TRACK),x,1140f,413,56f,white,3,heavy,role=TextRole.TRACK,maxHeight=190)
                     text(d.renderedSlot(j,TextSlot.ARTIST),x,1335f,413,38f,gray,2,role=TextRole.ARTIST,maxHeight=100)
@@ -198,19 +228,19 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 }
                 if(d.renderedSlot(i,TextSlot.CENTER).isNotBlank()) rect(390f,710f,190f,120f,black)
                 text(d.renderedSlot(i,TextSlot.CENTER),390f,710f,190,100f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=120)
-                text(d.renderedSlot(i,TextSlot.PROMPT),65f,1665f,840,66f,tint,face=heavy,role=TextRole.ACCENT,maxHeight=160)
+                text(d.renderedSlot(i,TextSlot.PROMPT),65f,1665f,840,66f,tint,face=heavy,role=TextRole.ACCENT,maxHeight=105)
             }
 
             TemplateStyle.VINYL -> {
                 val paper=0xffeedcc3.toInt(); val dark=0xff30241e.toInt()
                 c.drawColor(paper)
                 text(d.vinylRenderedText(i,TextRole.BRAND),65f,98f,840,42f,dark,face=heavy,role=TextRole.BRAND,maxHeight=80)
-                line(65f,193f,840f,dark,4f)
-                text(d.vinylRenderedText(i,TextRole.TITLE),65f,228f,840,100f,dark,2,serif,role=TextRole.TITLE,maxHeight=230)
+                if(d.vinylRenderedText(i,TextRole.BRAND).isNotBlank()) line(65f,193f,840f,dark,4f)
+                if(!picksBodyOnly) picksTitle(d,1f)
                 val geo=VinylGeometry.forSleeve(d.vinylSleeve)
                 if(d.vinylSleeve) {
                     rect(geo.sleeveX+5f,geo.sleeveY+8f,geo.sleeveSize,geo.sleeveSize,0xffc6ad8f.toInt())
-                    cover(a.cover,geo.sleeveX,geo.sleeveY,geo.sleeveSize,geo.sleeveSize,tint)
+                    motionCover(a,geo.sleeveX,geo.sleeveY,geo.sleeveSize,geo.sleeveSize,tint,picksBodyOnly)
                 }
                 // The separate rotating disc is clipped at the sleeve edge in preview and MP4.
                 line(65f,1220f,840f,dark,3f)
@@ -308,14 +338,14 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                     }
                 } else {
                     val coverBox=l.box(CustomLayer.COVER)
-                    if(coverBox.visible) cover(a.cover,coverBox.left,coverBox.top,coverBox.width,coverBox.height,l.accent)
+                    if(coverBox.visible) motionCover(a,coverBox.left,coverBox.top,coverBox.width,coverBox.height,l.accent,picksBodyOnly)
                 }
                 fun layer(type:CustomLayer,value:String,role:TextRole,size:Float,color:Int,lines:Int=1,face:Typeface=heavy) {
                     val b=l.box(type)
                     if(b.visible) text(value,b.left,b.top,b.width.toInt(),size,color,lines,face,b.centered,role,b.height.toInt())
                 }
                 layer(CustomLayer.BRAND,d.renderedSlot(i,TextSlot.BRAND),TextRole.BRAND,55f,l.accent)
-                layer(CustomLayer.TITLE,d.renderedSlot(i,TextSlot.TITLE),TextRole.TITLE,92f,l.foreground,4)
+                if(!picksBodyOnly) picksTitle(d,1f)
                 layer(CustomLayer.TRACK,d.renderedSlot(i,TextSlot.TRACK),TextRole.TRACK,70f,l.foreground,3)
                 layer(CustomLayer.ARTIST,d.renderedSlot(i,TextSlot.ARTIST),TextRole.ARTIST,42f,l.foreground,2)
                 layer(CustomLayer.DETAIL,d.renderedSlot(i,TextSlot.DETAIL),TextRole.DETAIL,42f,l.foreground,8,Typeface.DEFAULT)

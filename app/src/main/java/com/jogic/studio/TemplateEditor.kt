@@ -142,8 +142,12 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
 }
 @Composable
 internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifier,renderWidth:Int=450,playheadMs:Long?=null,videoPlaying:Boolean=false,videoStartMs:Long=0L,videoGeneration:Int=0,onVideoPosition:(Long)->Unit={},onVideoDone:()->Unit={},onVideoError:()->Unit={}) {
-    if(draft.style==TemplateStyle.PICKS) {
+    if(draft.style.usesPageMotion) {
         PicksMotionPreview(draft,index,playheadMs ?: if(index==0) PicksMotion.introEnd(draft.cards[0].durationMs) else 0L,modifier,renderWidth)
+        return
+    }
+    if(draft.style.isVideo && draft.style.usesDesignMotion) {
+        VideoMotionPreview(draft,modifier,renderWidth,playheadMs ?: PicksMotion.introEnd(draft.cards[0].durationMs),videoPlaying,videoStartMs,videoGeneration,onVideoPosition,onVideoDone,onVideoError)
         return
     }
     val context=LocalContext.current
@@ -218,7 +222,7 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
         try {
             snapshotFlow { currentIndex to (currentTime/66L*66L) }.conflate().collect { (n,ms) ->
                 val frames=withContext(Dispatchers.IO) {
-                    val needed=listOf(n,n+1).filter { it in videoKeys.indices && videoKeys[it].first.isNotBlank() }
+                    val needed=(if(draft.style==TemplateStyle.VS)videoKeys.indices.toList() else listOf(n,n+1)).filter { it in videoKeys.indices && videoKeys[it].first.isNotBlank() }
                     readers.keys.filter { it !in needed }.forEach { readers.remove(it)?.close() }
                     needed.mapNotNull { which ->
                         val (uri,length)=videoKeys[which]
@@ -233,8 +237,15 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
             withContext(NonCancellable+Dispatchers.IO) { readers.values.forEach { it.close() } }
         }
     }
+    val discKeys=draft.cards.map { it.cover }
+    var discs by remember(discKeys,draft.vinylArt) { mutableStateOf<List<Bitmap?>>(emptyList()) }
+    LaunchedEffect(discKeys,draft.vinylArt,draft.style) {
+        if(draft.style==TemplateStyle.VINYL)discs=withContext(Dispatchers.IO) {
+            draft.cards.map { runCatching { loadVinylDisc(context,it,draft.vinylArt) }.getOrNull() }
+        }
+    }
     val painter=remember(draft) { PicksMotionPainter(context,draft) }
-    Box(modifier.background(Color(PicksMotion.BACKGROUND)),contentAlignment=Alignment.Center) {
+    Box(modifier.background(Color(draft.motionBackground())),contentAlignment=Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val c=drawContext.canvas.nativeCanvas
             val scale=minOf(size.width/1080f,size.height/1920f)
@@ -242,8 +253,36 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
             c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
             c.scale(scale,scale)
             c.clipRect(0f,0f,1080f,1920f)
-            painter.draw(c,index,localMs,{ bodies.getOrNull(it) },{ n,_->videos[n] }) { waves[it] }
+            painter.draw(c,index,localMs,{ bodies.getOrNull(it) },{ n,_->videos[n] },{ discs.getOrNull(it) }) { waves[it] }
             c.restore()
+        }
+    }
+}
+
+@Composable
+private fun VideoMotionPreview(draft:TemplateDraft,modifier:Modifier,renderWidth:Int,localMs:Long,playing:Boolean,startMs:Long,generation:Int,onPosition:(Long)->Unit,onDone:()->Unit,onError:()->Unit) {
+    val context=LocalContext.current
+    val card=draft.cards[0]
+    var body by remember(draft,renderWidth) { mutableStateOf<Bitmap?>(null) }
+    var samples by remember(card.video,card.durationMs,draft.waveform) { mutableStateOf<WaveSamples?>(null) }
+    LaunchedEffect(draft,renderWidth) {
+        body=withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,0,renderWidth,videoOverlay=card.video.isNotBlank(),picksBodyOnly=true) }.getOrNull() }
+    }
+    LaunchedEffect(card.video,card.durationMs,draft.waveform) {
+        if(draft.waveform && card.videoHasAudio)try {
+            samples=withContext(Dispatchers.IO) { WaveAnalyzer.read(context,draft.waveCard(0)) }
+        } catch(e:CancellationException) { throw e } catch(_:Exception) { samples=WaveSamples.EMPTY }
+    }
+    val painter=remember(draft) { SingleVideoMotionPainter(context,draft) }
+    Box(modifier.background(Color(draft.motionBackground())),contentAlignment=Alignment.Center) {
+        if(card.video.isNotBlank()) VideoClipPreview(card,VideoGeometry.window(draft),playing,localMs,startMs,generation,onPosition,onDone,onError)
+        Canvas(Modifier.fillMaxSize()) {
+            val c=drawContext.canvas.nativeCanvas
+            val scale=minOf(size.width/1080f,size.height/1920f)
+            c.save()
+            c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
+            c.scale(scale,scale);c.clipRect(0f,0f,1080f,1920f)
+            painter.draw(c,localMs,body,samples);c.restore()
         }
     }
 }
@@ -334,7 +373,9 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         name to metadata
                     }
                     val old=latest.cards[picked]
-                    patch(picked,old.copy(coverVideo=uri.toString(),coverVideoName=name,coverVideoMs=info.durationMs))
+                    val updated=old.copy(coverVideo=uri.toString(),coverVideoName=name,coverVideoMs=info.durationMs)
+                    if(latest.style==TemplateStyle.VINYL && !latest.vinylSleeve)change(latest.copy(vinylSleeve=true,cards=latest.cards.mapIndexed { n,c->if(n==picked)updated else c }))
+                    else patch(picked,updated)
                     if(picked==0)playheadMs=PicksMotion.introEnd(old.durationMs)
                 } catch(e:CancellationException) { throw e }
                 catch(e:Exception) { status=e.message ?: "앨범 커버 영상을 읽을 수 없어." }
@@ -520,9 +561,9 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { stop();expandedPreview=true },renderWidth=720,playheadMs=playheadMs.coerceIn(0L,card.durationMs),videoPlaying=videoPlaying,videoStartMs=videoStartMs,videoGeneration=viewGeneration,onVideoPosition=videoPosition,onVideoDone=videoDone,onVideoError=videoError)
         }
             PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
-            if(d.style==TemplateStyle.PICKS && i==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            if(d.style.usesDesignMotion && i==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                 TextButton(onClick={stop();playheadMs=0L},enabled=!busy) { Text("인트로 보기") }
-                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text("${d.cards.size}위 카드 보기") }
+                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text(if(d.style==TemplateStyle.PICKS)"${d.cards.size}위 카드 보기" else "본문 보기") }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
@@ -578,6 +619,17 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     Text(if(d.style.isCustom)"100%는 지정한 영상 영역 맞춤 · 확대하면 영역 밖은 잘려" else "100%는 원본 전체 맞춤 · 그 이상은 중앙 확대 및 잘림 · 글씨는 보호돼",color=Muted,fontSize=12.sp)
                     TextButton(onClick={patch(0,card.copy(videoSize=100))},enabled=!busy) { Text("기본 크기로") }
                 } else Text("1초~3분 영상 지원. 원본 전체와 소리를 그대로 사용해.",color=Muted,fontSize=12.sp)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("오디오 파형",fontWeight=FontWeight.Bold)
+                        Text("영상의 원본 소리에 맞춰 움직여.",color=Muted,fontSize=12.sp)
+                    }
+                    Switch(checked=d.waveform,onCheckedChange={change(d.copy(waveform=it))},enabled=!busy)
+                }
+                if(d.waveform) WaveColorPicker(d.resolvedWaveColor,!busy,
+                    onColor={ color->change(if(d.style.isCustom)d.copy(custom=d.custom.copy(waveColor=color)) else d.copy(waveColor=color)) },
+                    onReset={change(if(d.style.isCustom)d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))})
+
             } else {
             if(d.style==TemplateStyle.VINYL) {
                 HorizontalDivider()
@@ -633,13 +685,13 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             OutlinedTextField(card.detail,{patch(i,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
             }
             OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
-            if(d.style==TemplateStyle.PICKS) {
+            if(d.style.usesPageMotion) {
                 OutlinedButton(onClick={stop();target=i;coverVideoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                     Text(if(card.coverVideo.isBlank())"앨범 커버 대신 영상 넣기" else "커버 영상 변경")
                 }
                 if(card.coverVideo.isNotBlank()) {
                     Text(card.coverVideoName,fontWeight=FontWeight.Bold,maxLines=2)
-                    Text("정사각형 중앙 채움 · 음소거 · 짧은 영상은 반복 재생",fontSize=12.sp,color=Muted)
+                    Text("커버 영역 중앙 채움 · 음소거 · 짧은 영상은 반복 재생",fontSize=12.sp,color=Muted)
                     TextButton(onClick={patch(i,card.copy(coverVideo="",coverVideoName="",coverVideoMs=0L))},enabled=!busy) { Text("영상 제거 / 기존 사진으로 돌아가기") }
                 }
             }
@@ -702,9 +754,9 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             }
             if(d.waveform) WaveColorPicker(d.resolvedWaveColor,!busy,
                 onColor={ color ->
-                    change(if(d.style==TemplateStyle.CUSTOM) d.copy(custom=d.custom.copy(waveColor=color)) else d.copy(waveColor=color))
+                    change(if(d.style.isCustom) d.copy(custom=d.custom.copy(waveColor=color)) else d.copy(waveColor=color))
                 },onReset={
-                    change(if(d.style==TemplateStyle.CUSTOM) d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))
+                    change(if(d.style.isCustom) d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))
                 })
             TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
             if(showSettings) {

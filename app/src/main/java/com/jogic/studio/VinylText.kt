@@ -5,10 +5,10 @@ import org.json.JSONObject
 /** Null/missing overrides preserve the original dynamic template text; empty overrides are intentional. */
 internal data class VinylTextSettings(
     val overrides:Map<TextRole,String> = emptyMap(),
-    val hidden:Set<TextRole> = emptySet()
+    val hidden:Set<TextRole> = emptySet(),val shown:Set<TextRole> = emptySet()
 ) {
     fun withValue(role:TextRole,value:String?)=copy(overrides=if(value==null) overrides-role else overrides+(role to value))
-    fun withVisibility(role:TextRole,visible:Boolean)=copy(hidden=if(visible) hidden-role else hidden+role)
+    fun withVisibility(role:TextRole,visible:Boolean)=copy(hidden=if(visible) hidden-role else hidden+role,shown=if(visible)shown+role else shown-role)
     fun json()=JSONObject().apply {
         val values=JSONObject()
         overrides.forEach { (role,value) -> values.put(role.name,value) }
@@ -16,16 +16,18 @@ internal data class VinylTextSettings(
         val visibility=JSONObject()
         hidden.forEach { visibility.put(it.name,true) }
         put("hidden",visibility)
+        put("shown",JSONObject().apply { shown.forEach { put(it.name,true) } })
     }
     companion object {
         fun read(j:JSONObject?):VinylTextSettings {
             val values=j?.optJSONObject("values")
             val hidden=j?.optJSONObject("hidden")
+            val shown=j?.optJSONObject("shown")
             return VinylTextSettings(
                 TextRole.entries.mapNotNull { role ->
                     if(values!=null && values.has(role.name) && !values.isNull(role.name)) role to values.optString(role.name) else null
                 }.toMap(),
-                TextRole.entries.filter { hidden?.optBoolean(it.name)==true }.toSet()
+                TextRole.entries.filter { hidden?.optBoolean(it.name)==true }.toSet(),TextRole.entries.filter { shown?.optBoolean(it.name)==true }.toSet()
             )
         }
     }
@@ -45,7 +47,10 @@ internal fun TemplateDraft.vinylTextValue(index:Int,role:TextRole):String {
         TextRole.META -> "COLLECTION  /  $episode"
     }
 }
-internal fun TemplateDraft.vinylTextVisible(index:Int,role:TextRole)=role !in vinylSettings(index,role).hidden
+internal fun TemplateDraft.vinylTextVisible(index:Int,role:TextRole):Boolean {
+    val settings=vinylSettings(index,role)
+    return role !in settings.hidden && (role !in listOf(TextRole.BRAND,TextRole.META) || role in settings.shown || role in settings.overrides)
+}
 internal fun TemplateDraft.vinylRenderedText(index:Int,role:TextRole)=if(vinylTextVisible(index,role)) vinylTextValue(index,role) else ""
 
 private fun TemplateDraft.withVinylCard(index:Int,card:TemplateCard)=copy(cards=cards.mapIndexed { i,old -> if(i==index) card else old })

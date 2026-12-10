@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** All layer coordinates are percentages of the 9:16 video, not screen pixels. */
 internal enum class CustomLayer(val label:String) {
     BRAND("로고"), TITLE("메인 제목"), COVER("앨범 커버"), TRACK("곡 이름"),
-    ARTIST("아티스트"), DETAIL("설명·가사"), BADGE("포인트 문구"), META("하단 문구"), WAVE("오디오 파형"), VIDEO("동영상")
+    ARTIST("아티스트"), DETAIL("설명·가사"), BADGE("포인트 문구"), META("하단 문구"), WAVE("오디오 파형"), PROGRESS("재생바"), VIDEO("동영상")
 }
 
 internal data class LayerBox(val x:Int,val y:Int,val w:Int,val h:Int,val visible:Boolean=true,val centered:Boolean=false) {
@@ -26,15 +26,16 @@ internal data class LayerBox(val x:Int,val y:Int,val w:Int,val h:Int,val visible
     val height get()=h*19.2f
 }
 internal fun defaultLayer(layer:CustomLayer)=when(layer) {
-    CustomLayer.BRAND->LayerBox(6,5,82,5)
+    CustomLayer.BRAND->LayerBox(6,5,82,5,false)
     CustomLayer.TITLE->LayerBox(6,11,82,14)
     CustomLayer.COVER->LayerBox(6,27,78,44)
     CustomLayer.TRACK->LayerBox(6,73,82,7)
     CustomLayer.ARTIST->LayerBox(6,80,82,4)
     CustomLayer.DETAIL->LayerBox(6,84,82,7)
     CustomLayer.BADGE->LayerBox(72,6,18,4,false,true)
-    CustomLayer.META->LayerBox(6,92,82,3)
+    CustomLayer.META->LayerBox(6,92,82,3,false)
     CustomLayer.WAVE->LayerBox(6,96,78,4)
+    CustomLayer.PROGRESS->LayerBox(6,94,78,2)
     CustomLayer.VIDEO->LayerBox(6,27,88,46)
 }
 internal data class CustomLayout(
@@ -48,7 +49,9 @@ internal data class CustomLayout(
     val meta:String="CURATED BY JOGIC",
     val layers:Map<CustomLayer,LayerBox> = emptyMap()
 ) {
-    fun box(layer:CustomLayer)=(layers[layer] ?: defaultLayer(layer)).fit()
+    fun box(layer:CustomLayer)=(layers[layer] ?: defaultLayer(layer).let {
+        if((layer==CustomLayer.BRAND && brand!="JOGIC.") || (layer==CustomLayer.META && meta!="CURATED BY JOGIC")) it.copy(visible=true) else it
+    }).fit()
     fun withBox(layer:CustomLayer,value:LayerBox)=copy(layers=layers+(layer to value.fit()))
     fun json()=JSONObject().put("background",background).put("foreground",foreground).put("accent",accent)
         .put("waveColor",waveColor).put("backgroundImage",backgroundImage).put("brand",brand).put("badge",badge)

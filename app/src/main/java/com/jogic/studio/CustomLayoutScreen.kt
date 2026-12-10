@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier,previewPositionMs:Long=0L) {
     val context=LocalContext.current
     val video=draft.style==TemplateStyle.VIDEO_CUSTOM
-    val availableLayers=CustomLayer.entries.filter { if(video) it!=CustomLayer.COVER && it!=CustomLayer.WAVE else it!=CustomLayer.VIDEO }
+    val availableLayers=CustomLayer.entries.filter { if(video) it!=CustomLayer.COVER else it!=CustomLayer.VIDEO }
     var selected by rememberSaveable { mutableStateOf(if(video)CustomLayer.VIDEO else CustomLayer.TITLE) }
     var colorTarget by rememberSaveable { mutableStateOf("배경") }
     var message by remember { mutableStateOf("") }
@@ -82,7 +82,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                 }
                 if(showPreview) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                     Box(Modifier.height(previewHeight).aspectRatio(9f/16)) {
-                        TemplateImage(draft,index,Modifier.fillMaxSize(),renderWidth=720,playheadMs=previewPositionMs)
+                        TemplateImage(draft,index,Modifier.fillMaxSize(),renderWidth=720,playheadMs=maxOf(previewPositionMs,if(index==0)PicksMotion.introEnd(draft.cards[0].durationMs) else 0L))
                         Canvas(Modifier.fillMaxSize().pointerInput(selected) {
                             var px=0f;var py=0f
                             detectDragGestures(onDragStart={
@@ -119,7 +119,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     }
                     if(selected==CustomLayer.WAVE && !draft.waveform)
                         Text("메인 편집 화면의 오디오 파형도 켜야 영상에 나타나.",color=Muted,fontSize=12.sp)
-                    if(selected!=CustomLayer.COVER && selected!=CustomLayer.WAVE && selected!=CustomLayer.VIDEO) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    if(selected!=CustomLayer.COVER && selected!=CustomLayer.WAVE && selected!=CustomLayer.PROGRESS && selected!=CustomLayer.VIDEO) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         Text("가운데 정렬",Modifier.weight(1f))
                         Switch(checked=box.centered,onCheckedChange={changeBox(box.copy(centered=it))})
                     }
@@ -144,7 +144,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     HorizontalDivider()
                     Text("02 / 배경과 색상",fontWeight=FontWeight.Bold,color=Muted)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        (if(video)listOf("배경","글씨","포인트") else listOf("배경","글씨","포인트","파형")).forEach { name ->
+                        listOf("배경","글씨","포인트","파형").forEach { name ->
                             FilterChip(selected=colorTarget==name,onClick={colorTarget=name},label={Text(name)})
                         }
                     }

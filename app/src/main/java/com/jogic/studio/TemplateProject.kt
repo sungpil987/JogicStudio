@@ -67,7 +67,7 @@ internal data class TemplateDraft(
     val textSlots:SlotSettings = SlotSettings()
 ) {
     val totalMs get() = cards.sumOf { it.durationMs }
-    val resolvedWaveColor get()=if(style==TemplateStyle.CUSTOM) custom.waveColor else waveColor ?: defaultWaveColor(style)
+    val resolvedWaveColor get()=if(style.isCustom) custom.waveColor else waveColor ?: defaultWaveColor(style)
 
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
         .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
@@ -84,7 +84,7 @@ internal data class TemplateDraft(
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
         cards.forEachIndexed { i,c ->
             require(c.durationMs in 1000..59000) { "${i+1}번 카드 길이를 확인해줘." }
-            if(style==TemplateStyle.PICKS && c.coverVideo.isNotBlank()) require(c.coverVideoMs>0) { "${i+1}번 커버 영상을 다시 골라줘." }
+            if(style.usesPageMotion && c.coverVideo.isNotBlank()) require(c.coverVideoMs>0) { "${i+1}번 커버 영상을 다시 골라줘." }
             require(c.audio.isBlank() || c.startMs + c.durationMs <= c.sourceMs) {
                 "${i+1}번 음원 구간이 음악 길이를 초과했어."
             }

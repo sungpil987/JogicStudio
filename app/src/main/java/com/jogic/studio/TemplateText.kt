@@ -87,7 +87,7 @@ internal fun TemplateDraft.slotVisible(index:Int,slot:TextSlot):Boolean {
     if(style.isCustom && slot.layer!=null) return custom.box(slot.layer).visible
     val settings=slotSettings(index,slot)
     if(slot in settings.hidden) return false
-    if(style==TemplateStyle.PICKS && slot in listOf(TextSlot.BRAND,TextSlot.HEADER_META,TextSlot.FOOTER)) {
+    if(style.availableForNew && slot in listOf(TextSlot.BRAND,TextSlot.HEADER_META,TextSlot.FOOTER,TextSlot.PROMPT)) {
         return slot in settings.shown || slot in settings.values
     }
     return true
