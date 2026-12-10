@@ -22,11 +22,25 @@ class CustomLayoutTest {
         assertEquals(original.box(CustomLayer.COVER),moved.box(CustomLayer.COVER))
     }
     @Test fun newTemplatesHaveValidDefaultDurations() {
-        assertEquals(9,TemplateStyle.entries.size)
-        for(style in TemplateStyle.entries) {
+        assertEquals(11,TemplateStyle.entries.size)
+        assertEquals(2,TemplateStyle.entries.count { it.isVideo })
+        for(style in TemplateStyle.entries.filterNot { it.isVideo }) {
             val draft=TemplateDraft(style=style)
             draft.validate()
             assertTrue(draft.totalMs in 1000..59000)
+        }
+    }
+    @Test fun videoTemplatesRequireAnImportedClipAndPreserveItsFullDuration() {
+        for(style in TemplateStyle.entries.filter { it.isVideo }) {
+            val blank=TemplateDraft(style=style)
+            assertEquals(1,blank.cards.size)
+            assertTrue(runCatching { blank.validate() }.isFailure)
+            val card=blank.cards.single().copy(video="content://video/test",videoWidth=1920,videoHeight=1080,
+                videoHasAudio=true,durationMs=120000,sourceMs=120000)
+            val draft=blank.copy(cards=listOf(card))
+            draft.validate()
+            assertEquals(120000L,draft.totalMs)
+            assertTrue(runCatching { draft.copy(cards=listOf(card.copy(durationMs=180001))).validate() }.isFailure)
         }
     }
 }
