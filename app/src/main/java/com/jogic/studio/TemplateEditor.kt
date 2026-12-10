@@ -84,7 +84,7 @@ internal fun TemplateStudio(openLegacy:()->Unit) {
                     verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(d.title.ifBlank { "제목 없는 ${d.style.name}" },fontWeight=FontWeight.Bold)
-                        Text("${d.style.name} · ${seconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
+                        Text("${d.style.name} · ${templateSeconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
                     }
                     TextButton(onClick={
                         val copy=d.copy(id=java.util.UUID.randomUUID().toString(),episode=(drafts.count { it.style==d.style }+1).toString().padStart(3,'0'))
@@ -128,7 +128,7 @@ private fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modifi
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
     }
 }
-private fun seconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
+private fun templateSeconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
 
 @Composable
 private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()->Unit,modifier:Modifier) {
@@ -262,7 +262,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             TextButton(onClick=close,enabled=!busy&&!playing) { Text("‹ 목록") }
             Column(Modifier.weight(1f)) {
                 Text("JOGIC ${d.style.name}",fontWeight=FontWeight.Black,fontSize=18.sp)
-                Text("자동 저장 · ${seconds(d.totalMs)}초 / 59초",fontSize=12.sp,color=if(d.totalMs>59000)Color(0xffff6671) else Muted)
+                Text("자동 저장 · ${templateSeconds(d.totalMs)}초 / 59초",fontSize=12.sp,color=if(d.totalMs>59000)Color(0xffff6671) else Muted)
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -283,7 +283,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 d.cards.forEachIndexed { n,c ->
                     val label=if(d.style==TemplateStyle.PICKS) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
-                    FilterChip(selected=i==n,onClick={stop();index=n},enabled=!busy,label={Text(label+" · "+seconds(c.durationMs)+"초")})
+                    FilterChip(selected=i==n,onClick={stop();index=n},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
                 }
                 if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
                     AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size},enabled=!busy,label={Text("+ 추가")})
@@ -305,14 +305,14 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             if(card.audio.isNotBlank()) {
                 Text(card.audioName,fontWeight=FontWeight.Bold,fontSize=13.sp)
                 val maxStart=(card.sourceMs-card.durationMs).coerceAtLeast(0L)
-                Text("음원 시작 위치: ${seconds(card.startMs)}초 / ${seconds(card.sourceMs)}초",fontSize=13.sp)
+                Text("음원 시작 위치: ${templateSeconds(card.startMs)}초 / ${templateSeconds(card.sourceMs)}초",fontSize=13.sp)
                 Slider(value=card.startMs.toFloat().coerceIn(0f,maxStart.coerceAtLeast(1L).toFloat()),
                     onValueChange={patch(i,card.copy(startMs=((it/100).roundToLong()*100L).coerceIn(0L,maxStart)))},
                     valueRange=0f..maxStart.coerceAtLeast(1L).toFloat(),enabled=!busy&&maxStart>0)
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(-5000L,-100L,100L,5000L).forEach { delta->
                         OutlinedButton(onClick={patch(i,card.copy(startMs=(card.startMs+delta).coerceIn(0,maxStart)))},enabled=!busy,contentPadding=PaddingValues(8.dp),modifier=Modifier.weight(1f)) {
-                            Text(if(delta>0)"+${seconds(delta)}" else "-${seconds(-delta)}",fontSize=12.sp)
+                            Text(if(delta>0)"+${templateSeconds(delta)}" else "-${templateSeconds(-delta)}",fontSize=12.sp)
                         }
                     }
                 }
@@ -320,7 +320,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             }
             val remaining=(59000-(d.totalMs-card.durationMs)).coerceAtLeast(1000)
             val maxLength=minOf(remaining,if(card.audio.isBlank())59000 else (card.sourceMs-card.startMs).coerceAtLeast(1000))
-            Text("카드 재생 길이: ${seconds(card.durationMs)}초",fontWeight=FontWeight.Bold)
+            Text("카드 재생 길이: ${templateSeconds(card.durationMs)}초",fontWeight=FontWeight.Bold)
             Slider(value=card.durationMs.toFloat().coerceIn(1000f,maxLength.coerceAtLeast(1001).toFloat()),
                 onValueChange={patch(i,card.copy(durationMs=((it/100).roundToLong()*100).coerceIn(1000,maxLength)))},
                 valueRange=1000f..maxLength.coerceAtLeast(1001).toFloat(),enabled=!busy&&maxLength>1000)
@@ -340,7 +340,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 OutlinedButton(onClick={savePicker.launch("JOGIC_${d.style.name}_${d.episode}.mp4")},enabled=!busy,modifier=Modifier.weight(1f)) { Text("파일로 저장") }
             }
         } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&d.totalMs<=59000) {
-            Text(if(busy)"처리 중…" else "MP4 만들기 · ${seconds(d.totalMs)}초")
+            Text(if(busy)"처리 중…" else "MP4 만들기 · ${templateSeconds(d.totalMs)}초")
         }
         if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
     }
