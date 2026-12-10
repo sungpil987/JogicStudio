@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -153,6 +154,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showTrim by rememberSaveable { mutableStateOf(false) }
     var expandedPreview by rememberSaveable { mutableStateOf(false) }
+    var showTypography by rememberSaveable { mutableStateOf(false) }
     val latest by rememberUpdatedState(d)
     fun stop() { playbackGeneration++;playback?.cancel();playback=null;playingIndex=-1 }
     fun change(next:TemplateDraft) {
@@ -291,7 +293,10 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(status.isNotBlank()) Text(status,color=if(status.contains("실패")||status.contains("초과"))Color(0xffff7777) else Lime,fontSize=13.sp)
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("01 / 영상 제목",fontWeight=FontWeight.Bold,color=Muted)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("01 / 영상 제목",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=Muted)
+                OutlinedButton(onClick={stop();showTypography=true},enabled=!busy) { Text("글씨 크기 · 색상") }
+            }
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
             HorizontalDivider()
             Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
@@ -389,6 +394,9 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         if(job!=null&&output==null) TextButton(onClick={job?.cancel()},modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("생성 취소") }
     }
     }
+    if(showTypography) {
+        TypographyDialog(d,i,{change(it)},{showTypography=false})
+    }
     if(expandedPreview) {
         Dialog(onDismissRequest={expandedPreview=false},
             properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)) {
@@ -419,6 +427,73 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                         Button(onClick={preview(true)},enabled=!busy,modifier=Modifier.weight(1f)) { Text(if(playing)"정지" else "전체 재생") }
                     }
                     if(status.isNotBlank()) Text(status,color=Muted,fontSize=12.sp)
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun TypographyDialog(d:TemplateDraft,index:Int,update:(TemplateDraft)->Unit,close:()->Unit) {
+    var role by rememberSaveable { mutableStateOf(TextRole.TITLE) }
+    val look=d.typography[role] ?: TextLook()
+    var hex by remember(role,look.color) { mutableStateOf(look.color?.let { String.format(java.util.Locale.US,"%06X",it and 0xffffff) } ?: "") }
+    val parsed=hex.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }
+        ?.toLongOrNull(16)?.let { (it or 0xff000000L).toInt() }
+    fun change(next:TextLook) { update(d.copy(typography=d.typography+(role to next))) }
+    val palette=listOf("흰색" to 0xffffffff.toInt(),"검정" to 0xff111111.toInt(),
+        "회색" to 0xffa5a5a5.toInt(),"아이보리" to 0xffe8e0ce.toInt(),
+        "라임" to 0xffd4ff4a.toInt(),"노랑" to 0xffffd54f.toInt(),
+        "빨강" to 0xffff5252.toInt(),"주황" to 0xffff8a3d.toInt(),
+        "파랑" to 0xff55aaff.toInt(),"민트" to 0xff63e6be.toInt(),
+        "분홍" to 0xffff82bb.toInt(),"보라" to 0xffb197fc.toInt())
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)) {
+        Surface(Modifier.fillMaxSize(),color=Ink) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val previewHeight=minOf(300.dp,maxHeight*0.40f,(maxWidth-32.dp)*(16f/9f))
+                Column(Modifier.fillMaxSize().padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text("글씨 설정",Modifier.weight(1f),fontSize=21.sp,fontWeight=FontWeight.Black)
+                        TextButton(onClick=close) { Text("완료") }
+                    }
+                    if(maxHeight>400.dp) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                        TemplateImage(d,index,Modifier.height(previewHeight).aspectRatio(9f/16),renderWidth=720)
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Text("꾸밀 글씨 선택",fontWeight=FontWeight.Bold)
+                        TextRole.entries.chunked(3).forEach { group ->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                group.forEach { r -> FilterChip(selected=role==r,onClick={role=r},label={Text(r.label,fontSize=12.sp)}) }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text("크기 · ${role.label}",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                            Text("${look.size}%",color=Lime,fontWeight=FontWeight.Bold)
+                        }
+                        Slider(value=look.size.toFloat(),onValueChange={change(look.copy(size=it.roundToLong().toInt().coerceIn(50,180)))},
+                            valueRange=50f..180f,steps=25)
+                        Text("100%가 기본 크기야. 넓이를 넘으면 자동으로 맞춰져.",color=Muted,fontSize=12.sp)
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text("글씨 색상",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                            TextButton(onClick={change(look.copy(color=null))}) { Text(if(look.color==null)"기본 색상 사용 중" else "기본 색상") }
+                        }
+                        palette.chunked(6).forEach { colors ->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                                colors.forEach { (label,value)->
+                                    Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.clickable { change(look.copy(color=value)) }.padding(3.dp)) {
+                                        Box(Modifier.size(32.dp).background(Color(value),RoundedCornerShape(8.dp))
+                                            .border(if(look.color==value)3.dp else 1.dp,if(look.color==value)Lime else Muted,RoundedCornerShape(8.dp)))
+                                        Text(label,fontSize=10.sp,color=Muted)
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(hex,{hex=it.take(7)},Modifier.weight(1f),label={Text("직접 입력 · HEX")},placeholder={Text("FFFFFF")},singleLine=true)
+                            Button(onClick={parsed?.let { change(look.copy(color=it)) }},enabled=parsed!=null) { Text("적용") }
+                        }
+                        OutlinedButton(onClick={change(TextLook())},modifier=Modifier.fillMaxWidth()) { Text("이 글씨만 초기화") }
+                        TextButton(onClick={update(d.copy(typography=emptyMap()))},modifier=Modifier.fillMaxWidth()) { Text("모든 글씨 기본값") }
+                    }
                 }
             }
         }
