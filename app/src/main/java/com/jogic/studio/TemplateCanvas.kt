@@ -172,7 +172,7 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                     rect(geo.sleeveX+5f,geo.sleeveY+8f,geo.sleeveSize,geo.sleeveSize,0xffc6ad8f.toInt())
                     cover(a.cover,geo.sleeveX,geo.sleeveY,geo.sleeveSize,geo.sleeveSize,tint)
                 }
-                // The separate rotating disc is composited above this static layer in preview and MP4.
+                // The separate rotating disc is clipped at the sleeve edge in preview and MP4.
                 line(65f,1220f,840f,dark,3f)
                 text("SIDE A  /  ${(i+1).toString().padStart(2,'0')}",65f,1240f,840,34f,dark,face=heavy,role=TextRole.ACCENT,maxHeight=65)
                 text(a.title.ifBlank { "ALBUM TITLE" },65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)

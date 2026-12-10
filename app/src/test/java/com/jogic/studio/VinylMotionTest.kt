@@ -10,11 +10,14 @@ class VinylMotionTest {
             assertTrue(g.centerX-g.radius>=65f && g.centerX+g.radius<=905f)
             assertTrue(g.centerY-g.radius>=460f && g.centerY+g.radius<1220f)
             if(show) {
-                // The disc center is aligned with the sleeve's right edge: half overlaps.
+                // Half the record is under the sleeve, and only the right half is rendered.
                 assertEquals(g.sleeveX+g.sleeveSize,g.centerX,0.001f)
+                assertEquals(g.centerX,g.visibleDiscLeft,0.001f)
                 assertEquals(g.sleeveY+g.sleeveSize/2f,g.centerY,0.001f)
                 assertTrue(g.centerX-g.radius>=g.sleeveX)
                 assertTrue(g.sleeveX+g.sleeveSize+5f<=905f && g.sleeveY+g.sleeveSize+8f<1220f)
+            } else {
+                assertEquals(g.centerX-g.radius,g.visibleDiscLeft,0.001f)
             }
         }
     }

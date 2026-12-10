@@ -10,9 +10,11 @@ internal enum class VinylArt(val label:String) {
 
 internal data class VinylGeometry(val sleeveX:Float,val sleeveY:Float,val sleeveSize:Float,
                                   val centerX:Float,val centerY:Float,val radius:Float) {
+    // The sleeve is the foreground; only the part to its right is visible.
+    val visibleDiscLeft get()=if(sleeveSize>0f) sleeveX+sleeveSize else centerX-radius
     companion object {
         fun forSleeve(show:Boolean)=if(show)
-            VinylGeometry(65f,580f,560f,625f,860f,280f)
+            VinylGeometry(65f,576f,568f,633f,860f,270f)
         else VinylGeometry(0f,0f,0f,485f,854f,350f)
     }
 }
@@ -81,6 +83,9 @@ internal class VinylDiscPainter(private val showSleeve:Boolean) {
     private val bounds=RectF(geo.centerX-geo.radius,geo.centerY-geo.radius,geo.centerX+geo.radius,geo.centerY+geo.radius)
     fun draw(canvas:Canvas,disc:Bitmap,ms:Long) {
         canvas.save()
+        // Clip in the fixed VIDEO coordinate system BEFORE rotating. The record spins
+        // under the stationary sleeve, rather than covering the album art.
+        if(showSleeve) canvas.clipRect(geo.visibleDiscLeft,0f,1080f,1920f)
         canvas.rotate(vinylAngle(ms),geo.centerX,geo.centerY)
         canvas.drawBitmap(disc,null,bounds,paint)
         canvas.restore()
