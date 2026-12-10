@@ -21,6 +21,24 @@ internal fun renderTemplate(context: Context, draft: TemplateDraft, index: Int, 
     } catch (e: Exception) { bmp.recycle(); throw e }
 }
 
+internal fun decodeTemplateImage(context:Context,uri:Uri):Bitmap {
+    return if(android.os.Build.VERSION.SDK_INT>=28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver,uri)) { decoder, info, _ ->
+                decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(max(1,(max(info.size.width,info.size.height)+1599)/1600))
+            }
+        } else {
+            val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) }
+            val sample=BitmapFactory.Options().apply {
+                inSampleSize=1
+                while(max(opts.outWidth,opts.outHeight)/inSampleSize>1600) inSampleSize*=2
+            }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,sample) }
+                ?: error("앨범 커버를 읽을 수 없어.")
+        }
+}
+
 private class TemplatePainter(val context: Context,val c: Canvas) {
     private var typography:Map<TextRole,TextLook> = emptyMap()
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -66,21 +84,7 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
             text("ALBUM ART",x,y+h*.84f,w.toInt(),30f,white,center=true)
             return
         }
-        val image = if(android.os.Build.VERSION.SDK_INT>=28) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver,Uri.parse(uri))) { decoder, info, _ ->
-                decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
-                decoder.setTargetSampleSize(max(1,(max(info.size.width,info.size.height)+1599)/1600))
-            }
-        } else {
-            val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-            context.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it,null,opts) }
-            val sample=BitmapFactory.Options().apply {
-                inSampleSize=1
-                while(max(opts.outWidth,opts.outHeight)/inSampleSize>1600) inSampleSize*=2
-            }
-            context.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it,null,sample) }
-                ?: error("앨범 커버를 읽을 수 없어.")
-        }
+        val image = decodeTemplateImage(context,Uri.parse(uri))
         try {
             val ratio=max(w/image.width,h/image.height)
             val sw=(w/ratio).toInt().coerceIn(1,image.width)
@@ -163,17 +167,14 @@ private class TemplatePainter(val context: Context,val c: Canvas) {
                 text("JOGIC / RECORD CLUB",65f,98f,840,42f,dark,face=heavy,role=TextRole.BRAND,maxHeight=80)
                 line(65f,193f,840f,dark,4f)
                 text(d.title.ifBlank { "ON THE RECORD" },65f,228f,840,100f,dark,2,serif,role=TextRole.TITLE,maxHeight=230)
-                // Record sleeve and visible grooved vinyl disc.
-                circle(666f,923f,365f,0xff292524.toInt())
-                for(r in 85..350 step 17) {
-                    p.style=Paint.Style.STROKE;p.strokeWidth=2f
-                    circle(666f,923f,r.toFloat(),0xff463e39.toInt());p.style=Paint.Style.FILL
+                val geo=VinylGeometry.forSleeve(d.vinylSleeve)
+                if(d.vinylSleeve) {
+                    rect(geo.sleeveX+5f,geo.sleeveY+8f,geo.sleeveSize,geo.sleeveSize,0xffc6ad8f.toInt())
+                    cover(a.cover,geo.sleeveX,geo.sleeveY,geo.sleeveSize,geo.sleeveSize,tint)
                 }
-                circle(666f,923f,112f,tint);circle(666f,923f,12f,dark)
-                rect(67f,562f,676f,676f,0xffc6ad8f.toInt())
-                cover(a.cover,65f,548f,654f,654f,tint)
-                rect(65f,1202f,654f,58f,dark)
-                text("SIDE A  /  ${(i+1).toString().padStart(2,'0')}",85f,1210f,610,34f,paper,face=heavy,role=TextRole.ACCENT,maxHeight=46)
+                // The separate rotating disc is composited above this static layer in preview and MP4.
+                line(65f,1220f,840f,dark,3f)
+                text("SIDE A  /  ${(i+1).toString().padStart(2,'0')}",65f,1240f,840,34f,dark,face=heavy,role=TextRole.ACCENT,maxHeight=65)
                 text(a.title.ifBlank { "ALBUM TITLE" },65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)
                 text(a.artist,65f,1485f,840,43f,dark,face=heavy,role=TextRole.ARTIST,maxHeight=75)
                 text(a.detail,65f,1575f,840,40f,dark,3,role=TextRole.DETAIL,maxHeight=150)

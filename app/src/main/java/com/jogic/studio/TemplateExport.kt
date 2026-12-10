@@ -67,9 +67,10 @@ internal suspend fun exportTemplate(context:Context,draft:TemplateDraft,progress
             val seq=mutableListOf(EditedMediaItemSequence.Builder(visual).build())
             if(audio.isNotEmpty()) seq.add(EditedMediaItemSequence.Builder(audio).build())
             val builder=Composition.Builder(seq)
-            if(draft.waveform && hasMusic) {
-                val waves=draft.cards.map { WaveAnalyzer.read(context,it) }
-                builder.setEffects(Effects(emptyList(),listOf(OverlayEffect(listOf(AudioWaveOverlay(draft,waves))))))
+            if(draft.style==TemplateStyle.VINYL || (draft.waveform && hasMusic)) {
+                val waves=if(draft.waveform && hasMusic) draft.cards.map { WaveAnalyzer.read(context,it) } else emptyList()
+                val discs=if(draft.style==TemplateStyle.VINYL) draft.cards.map { card -> ensureActive();loadVinylDisc(context,card,draft.vinylArt) } else emptyList()
+                builder.setEffects(Effects(emptyList(),listOf(OverlayEffect(listOf(AudioWaveOverlay(draft,waves,discs))))))
             }
             builder.build()
         }

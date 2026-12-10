@@ -159,8 +159,9 @@ internal class WavePainter(draft:TemplateDraft) {
 
 /** Composition-wide clock keeps consecutive cards aligned with their trimmed audio. */
 @OptIn(UnstableApi::class)
-internal class AudioWaveOverlay(private val draft:TemplateDraft,private val waves:List<WaveSamples>):BitmapOverlay() {
+internal class AudioWaveOverlay(private val draft:TemplateDraft,private val waves:List<WaveSamples>,private val discs:List<Bitmap> = emptyList()):BitmapOverlay() {
     private val painter=WavePainter(draft)
+    private val vinylPainter=VinylDiscPainter(draft.vinylSleeve)
     // Alternate two buffers: older BitmapOverlay versions may cache by bitmap identity.
     private val bitmaps by lazy { Array(2) { Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888) } }
     private val canvases by lazy { Array(2) { Canvas(bitmaps[it]) } }
@@ -180,7 +181,8 @@ internal class AudioWaveOverlay(private val draft:TemplateDraft,private val wave
         }
         canvas.save()
         canvas.scale(canvas.width/1080f,canvas.height/1920f)
-        painter.draw(canvas,waves[index],local,draft.cards[index],draft.fade,draft.volume)
+        discs.getOrNull(index)?.let { vinylPainter.draw(canvas,it,local) }
+        waves.getOrNull(index)?.let { painter.draw(canvas,it,local,draft.cards[index],draft.fade,draft.volume) }
         canvas.restore()
         return bitmap
     }

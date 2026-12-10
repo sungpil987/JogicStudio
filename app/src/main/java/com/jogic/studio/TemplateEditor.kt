@@ -147,17 +147,25 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
             catch(_:Exception) { wave=null }
         }
     }
+    var disc by remember(draft.style,card.cover,draft.vinylArt) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(draft.style,card.cover,draft.vinylArt) {
+        if(draft.style==TemplateStyle.VINYL) {
+            disc=withContext(Dispatchers.IO) { runCatching { loadVinylDisc(context,card,draft.vinylArt) }.getOrNull() }
+        }
+    }
+    val vinylPainter=remember(draft.vinylSleeve) { VinylDiscPainter(draft.vinylSleeve) }
     val painter=remember(draft.style,draft.custom) { WavePainter(draft) }
     Box(modifier.background(Color(0xff1b1b1b)),contentAlignment=Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(),contentDescription="템플릿 영상 미리보기",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit) }
             ?: Text("미리보기",color=Muted,fontSize=12.sp)
-        if(bitmap!=null && draft.waveform && wave!=null) Canvas(Modifier.fillMaxSize()) {
+        if(bitmap!=null && (disc!=null || (draft.waveform && wave!=null))) Canvas(Modifier.fillMaxSize()) {
             val c=drawContext.canvas.nativeCanvas
             val scale=minOf(size.width/1080f,size.height/1920f)
             c.save()
             c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
             c.scale(scale,scale)
-            painter.draw(c,wave!!,playheadMs ?: minOf(1200L,card.durationMs/2),card,draft.fade,draft.volume)
+            disc?.let { vinylPainter.draw(c,it,playheadMs ?: 0L) }
+            if(draft.waveform) wave?.let { painter.draw(c,it,playheadMs ?: minOf(1200L,card.durationMs/2),card,draft.fade,draft.volume) }
             c.restore()
         }
     }
@@ -347,6 +355,24 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Text("커스텀 디자인 편집 · 배치 / 색상")
             }
             OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
+            if(d.style==TemplateStyle.VINYL) {
+                HorizontalDivider()
+                Text("LP 디자인 설정",fontWeight=FontWeight.Bold,color=Muted)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("앨범 재킷 함께 표시",fontWeight=FontWeight.Bold)
+                        Text("끄면 LP만 크게 표시돼.",fontSize=12.sp,color=Muted)
+                    }
+                    Switch(checked=d.vinylSleeve,onCheckedChange={change(d.copy(vinylSleeve=it))},enabled=!busy)
+                }
+                Text("LP판 이미지",fontSize=13.sp,fontWeight=FontWeight.Bold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    VinylArt.entries.forEach { mode ->
+                        FilterChip(selected=d.vinylArt==mode,onClick={change(d.copy(vinylArt=mode))},enabled=!busy,label={Text(mode.label,fontSize=12.sp)})
+                    }
+                }
+                Text("음악 재생 및 MP4 출력 시 LP가 33⅓ RPM으로 회전해.",fontSize=12.sp,color=Muted)
+            }
             HorizontalDivider()
             Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -616,7 +642,16 @@ private fun FadeSlider(label:String,ms:Long,enabled:Boolean,onChange:(Long)->Uni
         valueRange=0f..3000f,steps=29,enabled=enabled)
 }
 private suspend fun playTemplateCard(context:android.content.Context,c:TemplateCard,volume:Float,fadeEnabled:Boolean,onPosition:(Long)->Unit) {
-    if(c.audio.isBlank()) { delay(c.durationMs);return }
+    if(c.audio.isBlank()) {
+        val started=android.os.SystemClock.elapsedRealtime()
+        while(true) {
+            val elapsed=(android.os.SystemClock.elapsedRealtime()-started).coerceAtMost(c.durationMs)
+            onPosition(elapsed)
+            if(elapsed>=c.durationMs) break
+            delay(16)
+        }
+        return
+    }
     val player=MediaPlayer()
     try {
         player.setDataSource(context,Uri.parse(c.audio))
