@@ -34,14 +34,15 @@ internal data class TemplateCard(
     val vinylText: VinylTextSettings = VinylTextSettings(),
     val textSlots: SlotSettings = SlotSettings(),
     val coverVideo:String="",val coverVideoName:String="",val coverVideoMs:Long=0L,
-    val coverVideoSize:Int=100,val coverVideoStartMs:Long=0L,val videoTrimStartMs:Long=0L
+    val coverVideoSize:Int=100,val coverVideoStartMs:Long=0L,val videoTrimStartMs:Long=0L,
+    val mediaArea:MediaArea?=null
 ) {
     fun json() = JSONObject().put("title",title).put("artist",artist).put("detail",detail)
         .put("cover",cover).put("audio",audio).put("audioName",audioName)
         .put("sourceMs",sourceMs).put("startMs",startMs).put("durationMs",durationMs)
         .put("fadeInMs",fadeInMs).put("fadeOutMs",fadeOutMs)
         .put("video",video).put("videoName",videoName).put("videoWidth",videoWidth).put("videoHeight",videoHeight)
-        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize).put("vinylText",vinylText.json()).put("textSlots",textSlots.json()).put("coverVideo",coverVideo).put("coverVideoName",coverVideoName).put("coverVideoMs",coverVideoMs).put("coverVideoSize",coverVideoSize).put("coverVideoStartMs",coverVideoStartMs).put("videoTrimStartMs",videoTrimStartMs)
+        .put("videoHasAudio",videoHasAudio).put("videoSize",videoSize).put("vinylText",vinylText.json()).put("textSlots",textSlots.json()).put("coverVideo",coverVideo).put("coverVideoName",coverVideoName).put("coverVideoMs",coverVideoMs).put("coverVideoSize",coverVideoSize).put("coverVideoStartMs",coverVideoStartMs).put("videoTrimStartMs",videoTrimStartMs).put("mediaArea",mediaArea?.json())
     companion object {
         fun read(j: JSONObject) = TemplateCard(j.optString("title"),j.optString("artist"),
             j.optString("detail"),j.optString("cover"),j.optString("audio"),j.optString("audioName"),
@@ -50,7 +51,7 @@ internal data class TemplateCard(
             j.optLong("fadeInMs",500).coerceIn(0,3000),
             j.optLong("fadeOutMs",800).coerceIn(0,3000),
             j.optString("video"),j.optString("videoName"),j.optInt("videoWidth"),j.optInt("videoHeight"),
-            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")),j.optString("coverVideo"),j.optString("coverVideoName"),j.optLong("coverVideoMs").coerceAtLeast(0L),j.optInt("coverVideoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),j.optLong("coverVideoStartMs").coerceAtLeast(0L),j.optLong("videoTrimStartMs").coerceAtLeast(0L))
+            j.optBoolean("videoHasAudio"),j.optInt("videoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")),j.optString("coverVideo"),j.optString("coverVideoName"),j.optLong("coverVideoMs").coerceAtLeast(0L),j.optInt("coverVideoSize",100).coerceIn(VideoGeometry.MIN_ZOOM,VideoGeometry.MAX_ZOOM),j.optLong("coverVideoStartMs").coerceAtLeast(0L),j.optLong("videoTrimStartMs").coerceAtLeast(0L),MediaArea.read(j.optJSONObject("mediaArea")))
     }
 }
 internal data class TemplateDraft(

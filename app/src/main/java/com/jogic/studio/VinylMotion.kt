@@ -81,13 +81,14 @@ internal class VinylDiscPainter(private val showSleeve:Boolean) {
     private val geo=VinylGeometry.forSleeve(showSleeve)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds=RectF(geo.centerX-geo.radius,geo.centerY-geo.radius,geo.centerX+geo.radius,geo.centerY+geo.radius)
-    fun draw(canvas:Canvas,disc:Bitmap,ms:Long) {
+    fun draw(canvas:Canvas,disc:Bitmap,ms:Long,geometry:VinylGeometry=geo) {
         canvas.save()
         // Clip in the fixed VIDEO coordinate system BEFORE rotating. The record spins
         // under the stationary sleeve, rather than covering the album art.
-        if(showSleeve) canvas.clipRect(geo.visibleDiscLeft,0f,1080f,1920f)
-        canvas.rotate(vinylAngle(ms),geo.centerX,geo.centerY)
-        canvas.drawBitmap(disc,null,bounds,paint)
+        if(showSleeve) canvas.clipRect(geometry.visibleDiscLeft,0f,1080f,1920f)
+        canvas.rotate(vinylAngle(ms),geometry.centerX,geometry.centerY)
+        val target=if(geometry==geo)bounds else RectF(geometry.centerX-geometry.radius,geometry.centerY-geometry.radius,geometry.centerX+geometry.radius,geometry.centerY+geometry.radius)
+        canvas.drawBitmap(disc,null,target,paint)
         canvas.restore()
     }
 }

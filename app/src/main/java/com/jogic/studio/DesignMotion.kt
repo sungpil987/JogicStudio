@@ -22,12 +22,10 @@ internal fun TemplateDraft.waveCard(index:Int):TemplateCard {
     val card=cards[index]
     return if(style.isVideo)card.copy(audio=if(card.videoHasAudio)card.video else "",startMs=card.videoTrimStartMs,fadeInMs=0L,fadeOutMs=0L) else card
 }
-internal fun TemplateDraft.coverWindow(index:Int):VideoGeometry.Window?=when(style) {
-    TemplateStyle.PICKS -> VideoGeometry.Window(65f,480f,840f,840f)
-    TemplateStyle.VS -> VideoGeometry.Window(65f+index*440f,557f,413f,413f)
-    TemplateStyle.VINYL -> VinylGeometry.forSleeve(vinylSleeve).let { if(!vinylSleeve)null else VideoGeometry.Window(it.sleeveX,it.sleeveY,it.sleeveSize,it.sleeveSize) }
-    TemplateStyle.CUSTOM -> custom.box(CustomLayer.COVER).let { if(it.visible)VideoGeometry.window(it) else null }
-    else -> null
+internal fun TemplateDraft.coverWindow(index:Int):VideoGeometry.Window? {
+    if(style==TemplateStyle.VINYL && !vinylSleeve)return null
+    if(style==TemplateStyle.CUSTOM)return if(custom.box(CustomLayer.COVER).visible)baseCoverWindow(index) else null
+    return cards[index].mediaArea?.window() ?: baseCoverWindow(index)
 }
 internal fun TemplateDraft.progressWindow():VideoGeometry.Window?=when(style) {
     TemplateStyle.PICKS -> VideoGeometry.Window(65f,1680f,840f,8f)

@@ -291,6 +291,23 @@ private fun VideoMotionPreview(draft:TemplateDraft,modifier:Modifier,renderWidth
 private fun templateSeconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
 
 @Composable
+private fun MediaAreaControls(draft:TemplateDraft,index:Int,enabled:Boolean,onArea:(MediaArea?)->Unit,onFull:()->Unit) {
+    val area=draft.mediaControlArea(index)
+    Text(if(draft.style.isVideo)"영상 영역 크기" else "앨범 커버 / 영상 영역 크기",fontWeight=FontWeight.Bold)
+    Text("가로 ${area.width}% · 세로 ${area.height}%",fontSize=12.sp,color=Muted)
+    Text("가로 크기",fontSize=13.sp)
+    Slider(value=area.width.toFloat(),onValueChange={onArea(area.resize(w=it.roundToLong().toInt()))},
+        valueRange=5f..100f,enabled=enabled)
+    Text("세로 크기",fontSize=13.sp)
+    Slider(value=area.height.toFloat(),onValueChange={onArea(area.resize(h=it.roundToLong().toInt()))},
+        valueRange=5f..100f,enabled=enabled)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick=onFull,enabled=enabled,modifier=Modifier.weight(1f)) { Text("화면 꽉 채우기") }
+        OutlinedButton(onClick={onArea(null)},enabled=enabled,modifier=Modifier.weight(1f)) { Text("기본 크기") }
+    }
+    Text("영역 자체를 줄이거나 키울 수 있어. 사진·영상은 영역 안에서 잘리고 글씨는 위에 표시돼.",color=Muted,fontSize=12.sp)
+}
+@Composable
 private fun VideoZoomControls(percent:Int,enabled:Boolean,onZoom:(Int)->Unit) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Text("영상 확대·축소",Modifier.weight(1f),fontWeight=FontWeight.Bold)
@@ -388,6 +405,11 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         playheadMs=if(updated==null || previous==null || previous.audio!=updated.audio || previous.video!=updated.video || previous.startMs!=updated.startMs || previous.videoTrimStartMs!=updated.videoTrimStartMs || previous.coverVideoStartMs!=updated.coverVideoStartMs) 0L
             else playheadMs.coerceIn(0L,updated.durationMs)
         output?.parentFile?.deleteRecursively();output=null;status="";update(next)
+    }
+    fun applyMediaArea(which:Int,area:MediaArea?,full:Boolean=false) {
+        val current=latest
+        change(if(full)current.fullMediaArea(which) else current.withMediaArea(which,area))
+        if(which==0)playheadMs=maxOf(playheadMs,PicksMotion.introEnd(current.cards[0].durationMs))
     }
     fun patch(which:Int,c:TemplateCard) {
         val current=latest
@@ -661,6 +683,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Button(onClick={stop();videoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                     Text(if(card.video.isBlank())"동영상 선택" else "동영상 변경")
                 }
+                MediaAreaControls(d,0,!busy,{applyMediaArea(0,it)},{applyMediaArea(0,null,true)})
                 if(card.video.isNotBlank()) {
                     Text(card.videoName,fontWeight=FontWeight.Bold,maxLines=2)
                     Text("${card.videoWidth} × ${card.videoHeight} · ${templateSeconds(card.durationMs)}초 · ${if(card.videoHasAudio) "원본 소리 유지" else "무음 영상"}",fontSize=12.sp,color=Muted)
@@ -744,6 +767,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             }
             OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
             if(d.style.usesPageMotion) {
+                MediaAreaControls(d,i,!busy,{applyMediaArea(i,it)},{applyMediaArea(i,null,true)})
                 OutlinedButton(onClick={stop();target=i;coverVideoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                     Text(if(card.coverVideo.isBlank())"앨범 커버 대신 영상 넣기" else "커버 영상 변경")
                 }

@@ -42,6 +42,7 @@ internal fun decodeTemplateImage(context:Context,uri:Uri):Bitmap {
 internal class TemplatePainter(val context: Context,val c: Canvas) {
     private var typography:Map<TextRole,TextLook> = emptyMap()
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var mediaTextShadow=false
     private val white = 0xfff8f7f4.toInt()
     private val gray = 0xffa5a5a5.toInt()
     private val black = 0xff171717.toInt()
@@ -66,6 +67,10 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
             this.color=look?.color ?: color
             textSize=size*(look?.size ?: 100)/100f
             typeface=FontLibrary.typeface(context,look?.fontId) ?: face
+            if(mediaTextShadow && role!=null) {
+                val luminance=Color.red(this.color)*.299f+Color.green(this.color)*.587f+Color.blue(this.color)*.114f
+                setShadowLayer(5f,0f,2f,if(luminance>128f)0xdd000000.toInt() else 0xddffffff.toInt())
+            }
         }
         fun layout()=StaticLayout.Builder.obtain(value,0,value.length,t,w)
             .setAlignment(if(center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
@@ -97,6 +102,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
     }
     fun picksTitle(d:TemplateDraft,progress:Float) {
         typography=d.typography
+        mediaTextShadow=d.cards.any { it.mediaArea!=null } || (d.style.isCustom && d.custom.layers.containsKey(if(d.style.isVideo)CustomLayer.VIDEO else CustomLayer.COVER))
         val t=progress.coerceIn(0f,1f)
         val hasHeader=if(d.style==TemplateStyle.VINYL)d.vinylRenderedText(0,TextRole.BRAND).isNotBlank()
             else d.renderedSlot(0,TextSlot.BRAND).isNotBlank() || d.renderedSlot(0,TextSlot.HEADER_META).isNotBlank()
@@ -137,6 +143,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
     }
     fun render(d:TemplateDraft,i:Int,videoOverlay:Boolean = false,picksBodyOnly:Boolean=false) {
         typography=d.typography
+        mediaTextShadow=d.cards.any { it.mediaArea!=null } || (d.style.isCustom && d.custom.layers.containsKey(if(d.style.isVideo)CustomLayer.VIDEO else CustomLayer.COVER))
         val a=d.cards[i]
         val tint=d.style.accent
         when(d.style) {
@@ -146,20 +153,20 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 val fg=if(light)ink else white
                 val muted=if(light)0xff665c50.toInt() else gray
                 c.drawColor(bg)
+                val w=VideoGeometry.window(d)
+                rect(w.left,w.top,w.width,w.height,Color.BLACK)
+                if(videoOverlay) {
+                    videoHole(w.left,w.top,w.width,w.height)
+                } else if(a.video.isBlank()) {
+                    val radius=minOf(48f,minOf(w.width,w.height)*.18f)
+                    circle(w.centerX,w.centerY,radius,tint)
+                    p.color=Color.BLACK
+                    val triangle=Path().apply { moveTo(w.centerX-radius*.25f,w.centerY-radius*.5f);lineTo(w.centerX+radius*.5f,w.centerY);lineTo(w.centerX-radius*.25f,w.centerY+radius*.5f);close() }
+                    c.drawPath(triangle,p)
+                }
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,100f,950,42f,fg,face=heavy,role=TextRole.BRAND,maxHeight=85)
                 if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank()) line(65f,198f,950f,tint,4f)
                 if(!picksBodyOnly) picksTitle(d,1f)
-                rect(VideoGeometry.LEFT,VideoGeometry.TOP,VideoGeometry.WIDTH,VideoGeometry.HEIGHT,Color.BLACK)
-                if(videoOverlay) {
-                    val clear=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
-                    c.drawRect(VideoGeometry.LEFT,VideoGeometry.TOP,VideoGeometry.RIGHT,VideoGeometry.BOTTOM,clear)
-                } else if(a.video.isBlank()) {
-                    circle(540f,930f,48f,tint)
-                    p.color=Color.BLACK
-                    val triangle=Path().apply { moveTo(528f,905f);lineTo(564f,930f);lineTo(528f,955f);close() }
-                    c.drawPath(triangle,p)
-                    text("VIDEO CLIP",65f,1010f,950,35f,gray,center=true)
-                }
                 line(65f,1430f,950f,tint,3f)
                 text(d.renderedSlot(i,TextSlot.TRACK),65f,1460f,950,68f,fg,2,if(light)serif else heavy,role=TextRole.TRACK,maxHeight=134)
                 text(d.renderedSlot(i,TextSlot.ARTIST),65f,1600f,950,38f,muted,role=TextRole.ARTIST,maxHeight=62)
@@ -168,12 +175,12 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
             }
             TemplateStyle.PICKS -> {
                 c.drawColor(PicksMotion.BACKGROUND)
+                d.coverWindow(i)?.let { w->motionCover(a,w.left,w.top,w.width,w.height,tint,picksBodyOnly) }
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,440,58f,white,face=heavy,role=TextRole.BRAND,maxHeight=80)
                 text(d.renderedSlot(i,TextSlot.HEADER_META),590f,122f,310,32f,gray,face=heavy,role=TextRole.META,maxHeight=60)
                 if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank() || d.renderedSlot(i,TextSlot.HEADER_META).isNotBlank())
                     line(65f,190f,840f,0xff555555.toInt())
                 if(!picksBodyOnly) picksTitle(d,1f)
-                motionCover(a,65f,480f,840f,840f,tint,picksBodyOnly)
                 text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
                 text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
                 text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
@@ -213,14 +220,18 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
             }
             TemplateStyle.VS -> {
                 c.drawColor(black)
+                for(j in d.mediaDrawOrder(i)) {
+                    val w=d.coverWindow(j) ?: continue
+                    val active=i==j
+                    rect(w.left-7f,w.top-7f,w.width+14f,w.height+14f,if(active)tint else 0xff555555.toInt())
+                    motionCover(d.cards[j],w.left,w.top,w.width,w.height,tint,picksBodyOnly)
+                }
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,600,59f,tint,face=heavy,role=TextRole.BRAND,maxHeight=105)
                 text(d.renderedSlot(i,TextSlot.HEADER_META),685f,125f,220,30f,white,face=heavy,role=TextRole.META,maxHeight=85)
                 if(!picksBodyOnly) picksTitle(d,1f)
-                d.cards.take(2).forEachIndexed { j,card ->
+                d.cards.take(2).forEachIndexed { j,_ ->
                     val active=i==j
                     val x=65f + j*440f
-                    rect(x-7,550f,427f,427f,if(active) tint else 0xff555555.toInt())
-                    motionCover(card,x,557f,413f,413f,tint,picksBodyOnly)
                     text(d.renderedSlot(j,TextSlot.MARK),x,1015f,413,100f,if(active)tint else gray,face=heavy,role=TextRole.ACCENT,maxHeight=120)
                     text(d.renderedSlot(j,TextSlot.TRACK),x,1140f,413,56f,white,3,heavy,role=TextRole.TRACK,maxHeight=190)
                     text(d.renderedSlot(j,TextSlot.ARTIST),x,1335f,413,38f,gray,2,role=TextRole.ARTIST,maxHeight=100)
@@ -234,15 +245,22 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
             TemplateStyle.VINYL -> {
                 val paper=0xffeedcc3.toInt(); val dark=0xff30241e.toInt()
                 c.drawColor(paper)
+                val geo=d.vinylGeometry(i)
+                if(picksBodyOnly) {
+                    // Transparent disc opening lets the rotating record sit behind ALL text.
+                    c.save()
+                    if(d.vinylSleeve)c.clipRect(geo.visibleDiscLeft,0f,1080f,1920f)
+                    c.drawCircle(geo.centerX,geo.centerY,geo.radius*356f/360f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
+                    c.restore()
+                }
+                d.coverWindow(i)?.let { w->
+                    rect(w.left+5f,w.top+8f,w.width,w.height,0xffc6ad8f.toInt())
+                    motionCover(a,w.left,w.top,w.width,w.height,tint,picksBodyOnly)
+                }
                 text(d.vinylRenderedText(i,TextRole.BRAND),65f,98f,840,42f,dark,face=heavy,role=TextRole.BRAND,maxHeight=80)
                 if(d.vinylRenderedText(i,TextRole.BRAND).isNotBlank()) line(65f,193f,840f,dark,4f)
                 if(!picksBodyOnly) picksTitle(d,1f)
-                val geo=VinylGeometry.forSleeve(d.vinylSleeve)
-                if(d.vinylSleeve) {
-                    rect(geo.sleeveX+5f,geo.sleeveY+8f,geo.sleeveSize,geo.sleeveSize,0xffc6ad8f.toInt())
-                    motionCover(a,geo.sleeveX,geo.sleeveY,geo.sleeveSize,geo.sleeveSize,tint,picksBodyOnly)
-                }
-                // The separate rotating disc is clipped at the sleeve edge in preview and MP4.
                 line(65f,1220f,840f,dark,3f)
                 text(d.vinylRenderedText(i,TextRole.ACCENT),65f,1240f,840,34f,dark,face=heavy,role=TextRole.ACCENT,maxHeight=65)
                 text(d.vinylRenderedText(i,TextRole.TRACK),65f,1320f,840,75f,dark,2,serif,role=TextRole.TRACK,maxHeight=160)

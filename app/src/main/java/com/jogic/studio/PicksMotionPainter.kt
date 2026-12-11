@@ -30,7 +30,8 @@ internal class PicksMotionPainter(private val context:Context,private val draft:
             canvas.clipRect(0f,0f,1080f,1920f)
             paint.color=draft.motionBackground()
             canvas.drawRect(0f,0f,1080f,1920f,paint)
-            val covers=if(draft.style==TemplateStyle.VS)draft.cards.indices.toList() else listOf(which)
+            if(draft.style==TemplateStyle.VINYL)disc(which)?.let { vinyl.draw(canvas,it,time,draft.vinylGeometry(which)) }
+            val covers=draft.mediaDrawOrder(which)
             for(n in covers) {
                 val w=draft.coverWindow(n) ?: continue
                 val v=video(n,if(n==which) time else 0L) ?: continue
@@ -43,7 +44,6 @@ internal class PicksMotionPainter(private val context:Context,private val draft:
                 canvas.restore()
             }
             canvas.drawBitmap(image,null,RectF(0f,0f,1080f,1920f),paint)
-            if(draft.style==TemplateStyle.VINYL)disc(which)?.let { vinyl.draw(canvas,it,time) }
             val card=draft.cards[which]
             if(draft.waveform && card.audio.isNotBlank()) wave.draw(canvas,samples(which) ?: WaveSamples.EMPTY,time,card,draft.fade,draft.volume)
             progress.draw(canvas,time,card.durationMs)

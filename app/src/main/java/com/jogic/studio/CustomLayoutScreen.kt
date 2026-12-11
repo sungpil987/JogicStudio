@@ -127,6 +127,9 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     PositionSlider("상하 위치",box.y,0,100-box.h) { changeBox(box.copy(y=it)) }
                     PositionSlider("가로 크기",box.w,5,100) { changeBox(box.copy(w=it)) }
                     PositionSlider("세로 크기",box.h,2,100) { changeBox(box.copy(h=it)) }
+                    if(selected==CustomLayer.VIDEO || selected==CustomLayer.COVER) {
+                        OutlinedButton(onClick={update(draft.fullMediaArea(index))},modifier=Modifier.fillMaxWidth()) { Text("화면 꽉 채우기") }
+                    }
                     if(selected==CustomLayer.VIDEO || (selected==CustomLayer.COVER && draft.cards[index].coverVideo.isNotBlank())) {
                         val card=draft.cards[index]
                         val cover=selected==CustomLayer.COVER

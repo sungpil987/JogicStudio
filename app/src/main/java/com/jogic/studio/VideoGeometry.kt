@@ -20,7 +20,7 @@ internal object VideoGeometry {
     }
     val DEFAULT=Window(LEFT,TOP,WIDTH,HEIGHT)
     fun window(box:LayerBox)=Window(box.left,box.top,box.width,box.height)
-    fun window(draft:TemplateDraft)=if(draft.style==TemplateStyle.VIDEO_CUSTOM) window(draft.custom.box(CustomLayer.VIDEO)) else DEFAULT
+    fun window(draft:TemplateDraft)=if(draft.style==TemplateStyle.VIDEO_CUSTOM) window(draft.custom.box(CustomLayer.VIDEO)) else draft.cards.firstOrNull()?.mediaArea?.window() ?: DEFAULT
     data class Fit(val width:Float,val height:Float)
     // 100% fills the window without stretching; lower values zoom out, higher values crop.
     fun fit(width:Int,height:Int,percent:Int,window:Window=DEFAULT):Fit {
