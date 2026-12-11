@@ -93,7 +93,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                                 val old=current.custom.box(selected)
                                 px=(px+amount.x*100f/size.width.coerceAtLeast(1)).coerceIn(0f,(100-old.w).toFloat())
                                 py=(py+amount.y*100f/size.height.coerceAtLeast(1)).coerceIn(0f,(100-old.h).toFloat())
-                                val moved=old.copy(x=px.roundToInt(),y=py.roundToInt())
+                                val moved=old.copy(x=px.roundToInt(),y=py.roundToInt(),mediaArea=null)
                                 if(moved!=old) latestUpdate(current.copy(custom=current.custom.withBox(selected,moved)))
                             }
                         }) {
@@ -123,12 +123,20 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                         Text("가운데 정렬",Modifier.weight(1f))
                         Switch(checked=box.centered,onCheckedChange={changeBox(box.copy(centered=it))})
                     }
-                    PositionSlider("좌우 위치",box.x,0,100-box.w) { changeBox(box.copy(x=it)) }
-                    PositionSlider("상하 위치",box.y,0,100-box.h) { changeBox(box.copy(y=it)) }
-                    PositionSlider("가로 크기",box.w,5,100) { changeBox(box.copy(w=it)) }
-                    PositionSlider("세로 크기",box.h,2,100) { changeBox(box.copy(h=it)) }
                     if(selected==CustomLayer.VIDEO || selected==CustomLayer.COVER) {
+                        val area=box.mediaArea ?: MediaArea.from(VideoGeometry.window(box))
+                        fun setArea(next:MediaArea) { changeBox(next.toLayerBox(box.visible)) }
+                        PositionSlider("오른쪽 여백",area.rightMargin.roundToInt(),0,100-area.width) { setArea(area.move(x=(100-area.width-it).toFloat())) }
+                        PositionSlider("상하 위치",area.y.roundToInt(),0,100-area.height) { setArea(area.move(y=it.toFloat())) }
+                        PositionSlider("가로 크기",area.width,5,100) { setArea(area.resize(w=it)) }
+                        PositionSlider("세로 크기",area.height,5,100) { setArea(area.resize(h=it)) }
+                        OutlinedButton(onClick={setArea(area.centered())},modifier=Modifier.fillMaxWidth()) { Text("화면 정중앙에 맞추기") }
                         OutlinedButton(onClick={update(draft.fullMediaArea(index))},modifier=Modifier.fillMaxWidth()) { Text("화면 꽉 채우기") }
+                    } else {
+                        PositionSlider("좌우 위치",box.x,0,100-box.w) { changeBox(box.copy(x=it)) }
+                        PositionSlider("상하 위치",box.y,0,100-box.h) { changeBox(box.copy(y=it)) }
+                        PositionSlider("가로 크기",box.w,5,100) { changeBox(box.copy(w=it)) }
+                        PositionSlider("세로 크기",box.h,2,100) { changeBox(box.copy(h=it)) }
                     }
                     if(selected==CustomLayer.VIDEO || (selected==CustomLayer.COVER && draft.cards[index].coverVideo.isNotBlank())) {
                         val card=draft.cards[index]

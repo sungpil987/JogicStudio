@@ -8,17 +8,19 @@ internal enum class CustomLayer(val label:String) {
     ARTIST("아티스트"), DETAIL("설명·가사"), BADGE("포인트 문구"), META("하단 문구"), WAVE("오디오 파형"), PROGRESS("재생바"), VIDEO("동영상")
 }
 
-internal data class LayerBox(val x:Int,val y:Int,val w:Int,val h:Int,val visible:Boolean=true,val centered:Boolean=false) {
+internal data class LayerBox(val x:Int,val y:Int,val w:Int,val h:Int,val visible:Boolean=true,val centered:Boolean=false,val mediaArea:MediaArea?=null) {
     fun fit():LayerBox {
         val width=w.coerceIn(5,100)
         val height=h.coerceIn(2,100)
-        return copy(x=x.coerceIn(0,100-width),y=y.coerceIn(0,100-height),w=width,h=height)
+        val nx=x.coerceIn(0,100-width);val ny=y.coerceIn(0,100-height)
+        val precise=mediaArea?.takeIf { kotlin.math.abs(it.x-nx)<=.51f && kotlin.math.abs(it.y-ny)<=.51f && it.width==width && it.height==height }
+        return copy(x=nx,y=ny,w=width,h=height,mediaArea=precise)
     }
-    fun json()=JSONObject().put("x",x).put("y",y).put("w",w).put("h",h).put("visible",visible).put("centered",centered)
+    fun json()=JSONObject().put("x",x).put("y",y).put("w",w).put("h",h).put("visible",visible).put("centered",centered).put("mediaArea",mediaArea?.json())
     companion object {
         fun read(j:JSONObject,base:LayerBox)=LayerBox(j.optInt("x",base.x),j.optInt("y",base.y),
             j.optInt("w",base.w),j.optInt("h",base.h),j.optBoolean("visible",base.visible),
-            j.optBoolean("centered",base.centered)).fit()
+            j.optBoolean("centered",base.centered),MediaArea.read(j.optJSONObject("mediaArea"))).fit()
     }
     val left get()=x*10.8f
     val top get()=y*19.2f
@@ -28,7 +30,7 @@ internal data class LayerBox(val x:Int,val y:Int,val w:Int,val h:Int,val visible
 internal fun defaultLayer(layer:CustomLayer)=when(layer) {
     CustomLayer.BRAND->LayerBox(6,5,82,5,false)
     CustomLayer.TITLE->LayerBox(6,11,82,14)
-    CustomLayer.COVER->LayerBox(6,27,78,44)
+    CustomLayer.COVER->LayerBox(11,28,78,44)
     CustomLayer.TRACK->LayerBox(6,73,82,7)
     CustomLayer.ARTIST->LayerBox(6,80,82,4)
     CustomLayer.DETAIL->LayerBox(6,84,82,7)

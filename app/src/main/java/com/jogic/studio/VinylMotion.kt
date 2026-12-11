@@ -14,8 +14,8 @@ internal data class VinylGeometry(val sleeveX:Float,val sleeveY:Float,val sleeve
     val visibleDiscLeft get()=if(sleeveSize>0f) sleeveX+sleeveSize else centerX-radius
     companion object {
         fun forSleeve(show:Boolean)=if(show)
-            VinylGeometry(65f,576f,568f,633f,860f,270f)
-        else VinylGeometry(0f,0f,0f,485f,854f,350f)
+            VinylGeometry(121f,576f,568f,689f,860f,270f)
+        else VinylGeometry(0f,0f,0f,540f,854f,350f)
     }
 }
 internal fun vinylAngle(ms:Long):Float = ((ms.coerceAtLeast(0L)%1800L)*360f/1800f)

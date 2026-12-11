@@ -231,14 +231,14 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 if(!picksBodyOnly) picksTitle(d,1f)
                 d.cards.take(2).forEachIndexed { j,_ ->
                     val active=i==j
-                    val x=65f + j*440f
+                    val x=113.5f + j*440f
                     text(d.renderedSlot(j,TextSlot.MARK),x,1015f,413,100f,if(active)tint else gray,face=heavy,role=TextRole.ACCENT,maxHeight=120)
                     text(d.renderedSlot(j,TextSlot.TRACK),x,1140f,413,56f,white,3,heavy,role=TextRole.TRACK,maxHeight=190)
                     text(d.renderedSlot(j,TextSlot.ARTIST),x,1335f,413,38f,gray,2,role=TextRole.ARTIST,maxHeight=100)
                     text(d.renderedSlot(j,TextSlot.DETAIL),x,1440f,413,32f,gray,2,role=TextRole.DETAIL,maxHeight=215)
                 }
-                if(d.renderedSlot(i,TextSlot.CENTER).isNotBlank()) rect(390f,710f,190f,120f,black)
-                text(d.renderedSlot(i,TextSlot.CENTER),390f,710f,190,100f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=120)
+                if(d.renderedSlot(i,TextSlot.CENTER).isNotBlank()) rect(445f,710f,190f,120f,black)
+                text(d.renderedSlot(i,TextSlot.CENTER),445f,710f,190,100f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=120)
                 text(d.renderedSlot(i,TextSlot.PROMPT),65f,1665f,840,66f,tint,face=heavy,role=TextRole.ACCENT,maxHeight=105)
             }
 
@@ -345,18 +345,16 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 if(l.backgroundImage.isNotBlank()) cover(l.backgroundImage,0f,0f,1080f,1920f,l.accent)
                 if(d.style.isVideo) {
                     val b=l.box(CustomLayer.VIDEO)
+                    val w=VideoGeometry.window(b)
                     if(b.visible) {
-                        if(videoOverlay) {
-                            val clear=Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
-                            c.drawRect(b.left,b.top,b.left+b.width,b.top+b.height,clear)
-                        } else {
-                            rect(b.left,b.top,b.width,b.height,Color.BLACK)
-                            if(a.video.isBlank()) text("VIDEO CLIP",b.left,b.top+b.height*.45f,b.width.toInt(),35f,gray,center=true,maxHeight=(b.height*.45f).toInt())
+                        if(videoOverlay)videoHole(w.left,w.top,w.width,w.height)
+                        else {
+                            rect(w.left,w.top,w.width,w.height,Color.BLACK)
+                            if(a.video.isBlank()) text("VIDEO CLIP",w.left,w.top+w.height*.45f,w.width.toInt(),35f,gray,center=true,maxHeight=(w.height*.45f).toInt())
                         }
                     }
                 } else {
-                    val coverBox=l.box(CustomLayer.COVER)
-                    if(coverBox.visible) motionCover(a,coverBox.left,coverBox.top,coverBox.width,coverBox.height,l.accent,picksBodyOnly)
+                    d.coverWindow(i)?.let { w->motionCover(a,w.left,w.top,w.width,w.height,l.accent,picksBodyOnly) }
                 }
                 fun layer(type:CustomLayer,value:String,role:TextRole,size:Float,color:Int,lines:Int=1,face:Typeface=heavy) {
                     val b=l.box(type)

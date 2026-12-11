@@ -301,11 +301,20 @@ private fun MediaAreaControls(draft:TemplateDraft,index:Int,enabled:Boolean,onAr
     Text("세로 크기",fontSize=13.sp)
     Slider(value=area.height.toFloat(),onValueChange={onArea(area.resize(h=it.roundToLong().toInt()))},
         valueRange=5f..100f,enabled=enabled)
+    val horizontalSpace=(100-area.width).toFloat()
+    val verticalSpace=(100-area.height).toFloat()
+    Text("좌우 위치 · 왼쪽 ${area.x.roundToLong()}% / 오른쪽 ${area.rightMargin.roundToLong()}%",fontSize=13.sp)
+    Slider(value=area.rightMargin.coerceIn(0f,horizontalSpace),onValueChange={onArea(area.move(x=horizontalSpace-it))},
+        valueRange=0f..horizontalSpace.coerceAtLeast(1f),enabled=enabled&&horizontalSpace>0f)
+    Text("상하 위치 · 위 ${area.y.roundToLong()}% / 아래 ${area.bottomMargin.roundToLong()}%",fontSize=13.sp)
+    Slider(value=area.y.coerceIn(0f,verticalSpace),onValueChange={onArea(area.move(y=it))},
+        valueRange=0f..verticalSpace.coerceAtLeast(1f),enabled=enabled&&verticalSpace>0f)
+    OutlinedButton(onClick={onArea(area.centered())},enabled=enabled,modifier=Modifier.fillMaxWidth()) { Text("화면 정중앙에 맞추기") }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick=onFull,enabled=enabled,modifier=Modifier.weight(1f)) { Text("화면 꽉 채우기") }
         OutlinedButton(onClick={onArea(null)},enabled=enabled,modifier=Modifier.weight(1f)) { Text("기본 크기") }
     }
-    Text("영역 자체를 줄이거나 키울 수 있어. 사진·영상은 영역 안에서 잘리고 글씨는 위에 표시돼.",color=Muted,fontSize=12.sp)
+    Text("현재 중심을 기준으로 크기가 바뀌어. 오른쪽 여백을 0%로 하면 오른쪽 끝까지 붙어.",color=Muted,fontSize=12.sp)
 }
 @Composable
 private fun VideoZoomControls(percent:Int,enabled:Boolean,onZoom:(Int)->Unit) {
