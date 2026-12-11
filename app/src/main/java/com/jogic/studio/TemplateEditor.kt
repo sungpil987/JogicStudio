@@ -76,7 +76,7 @@ internal fun TemplateStudio() {
                             },modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp)) {
                                 Column(Modifier.padding(9.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                                     TemplateImage(sample,0,Modifier.fillMaxWidth().aspectRatio(9f/16))
-                                    Text(style.name,fontWeight=FontWeight.Black,color=Color(style.accent))
+                                    Text(if(style==TemplateStyle.VINYL_PICKS)"VINYL PICKS" else style.name,fontWeight=FontWeight.Black,color=Color(style.accent))
                                     Text(style.label,fontSize=13.sp,fontWeight=FontWeight.Bold)
                                     Text(style.description,fontSize=11.sp,color=Muted)
                                 }
@@ -114,7 +114,7 @@ internal fun TemplateStudio() {
 }
 private fun sampleDraft(style:TemplateStyle):TemplateDraft {
     val d=TemplateDraft(style=style,title=when(style) {
-        TemplateStyle.PICKS->"BEST BEATS."
+        TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS->"BEST BEATS."
         TemplateStyle.DECODED->"WHITE FERRARI"
         TemplateStyle.ARCHIVE->"MASK & MUSIC"
         TemplateStyle.VS->"WHICH ONE?"
@@ -128,7 +128,7 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
         TemplateStyle.VIDEO_CUSTOM->"YOUR VIDEO"
     })
     return d.copy(cards=d.cards.mapIndexed { i,c -> c.copy(title=when(style) {
-        TemplateStyle.PICKS->"R.I.P."
+        TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS->"R.I.P."
         TemplateStyle.DECODED->"WHITE FERRARI"
         TemplateStyle.ARCHIVE->"MF DOOM"
         TemplateStyle.VS->if(i==0) "ALBUM A" else "ALBUM B"
@@ -238,9 +238,9 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
         }
     }
     val discKeys=draft.cards.map { it.cover }
-    var discs by remember(discKeys,draft.vinylArt) { mutableStateOf<List<Bitmap?>>(emptyList()) }
+    var discs by remember(discKeys,draft.vinylArt,draft.style) { mutableStateOf<List<Bitmap?>>(emptyList()) }
     LaunchedEffect(discKeys,draft.vinylArt,draft.style) {
-        if(draft.style==TemplateStyle.VINYL)discs=withContext(Dispatchers.IO) {
+        if(draft.style.hasVinylDisc)discs=withContext(Dispatchers.IO) {
             draft.cards.map { runCatching { loadVinylDisc(context,it,draft.vinylArt) }.getOrNull() }
         }
     }
@@ -502,7 +502,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                     val old=latest.cards[picked]
                     val updated=old.copy(coverVideo=uri.toString(),coverVideoName=name,coverVideoMs=info.durationMs,coverVideoSize=100,coverVideoStartMs=0L)
-                    if(latest.style==TemplateStyle.VINYL && !latest.vinylSleeve)change(latest.copy(vinylSleeve=true,cards=latest.cards.mapIndexed { n,c->if(n==picked)updated else c }))
+                    if(latest.style.hasVinylDisc && !latest.vinylSleeve)change(latest.copy(vinylSleeve=true,cards=latest.cards.mapIndexed { n,c->if(n==picked)updated else c }))
                     else patch(picked,updated)
                     if(picked==0)playheadMs=PicksMotion.introEnd(old.durationMs)
                 } catch(e:CancellationException) { throw e }
@@ -692,7 +692,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
             if(d.style.usesDesignMotion && i==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                 TextButton(onClick={stop();playheadMs=0L},enabled=!busy) { Text("인트로 보기") }
-                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text(if(d.style==TemplateStyle.PICKS)"${d.cards.size}위 카드 보기" else "본문 보기") }
+                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text(if(d.style.isPicks)"${d.cards.size}위 카드 보기" else "본문 보기") }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
@@ -766,7 +766,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 if(d.style.usesDesignMotion)IndicatorPlacementControls(d,!busy,::applyIndicatorPlacement)
 
             } else {
-            if(d.style==TemplateStyle.VINYL) {
+            if(d.style.hasVinylDisc) {
                 HorizontalDivider()
                 Text("LP 디자인 설정",fontWeight=FontWeight.Bold,color=Muted)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -788,7 +788,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 d.cards.forEachIndexed { n,c ->
-                    val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                    val label=if((d.style.isPicks || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
                     FilterChip(selected=i==n,onClick={selectCard(n)},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
                 }
                 if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
@@ -976,7 +976,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
                     if(!d.style.isVideo) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         d.cards.forEachIndexed { n,c ->
-                            val label=if((d.style==TemplateStyle.PICKS || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                            val label=if((d.style.isPicks || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
                             FilterChip(selected=(i)==n,
                                 onClick={selectCard(n)},enabled=!busy,label={Text(label)})
                         }

@@ -22,8 +22,8 @@ class CustomLayoutTest {
         assertEquals(original.box(CustomLayer.COVER),moved.box(CustomLayer.COVER))
     }
     @Test fun newTemplatesHaveValidDefaultDurations() {
-        assertEquals(12,TemplateStyle.entries.size)
-        assertEquals(7,TemplateStyle.entries.count { it.availableForNew })
+        assertEquals(13,TemplateStyle.entries.size)
+        assertEquals(8,TemplateStyle.entries.count { it.availableForNew })
         assertEquals(setOf(TemplateStyle.NIGHT,TemplateStyle.TAPE,TemplateStyle.CHART,TemplateStyle.ARCHIVE,TemplateStyle.DECODED),TemplateStyle.entries.filterNot { it.availableForNew }.toSet())
         assertEquals(3,TemplateStyle.entries.count { it.isVideo })
         for(style in TemplateStyle.entries.filterNot { it.isVideo }) {

@@ -23,7 +23,7 @@ internal fun TemplateDraft.waveCard(index:Int):TemplateCard {
     return if(style.isVideo)card.copy(audio=if(card.videoHasAudio)card.video else "",startMs=card.videoTrimStartMs,fadeInMs=0L,fadeOutMs=0L) else card
 }
 internal fun TemplateDraft.coverWindow(index:Int):VideoGeometry.Window? {
-    if(style==TemplateStyle.VINYL && !vinylSleeve)return null
+    if(style.hasVinylDisc && !vinylSleeve)return null
     if(style==TemplateStyle.CUSTOM)return if(custom.box(CustomLayer.COVER).visible)baseCoverWindow(index) else null
     return cards[index].mediaArea?.window() ?: baseCoverWindow(index)
 }

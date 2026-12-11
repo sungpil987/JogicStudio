@@ -5,7 +5,7 @@ import org.junit.Test
 
 class TemplateTextTest {
     @Test fun everyRemainingDesignHasEditableOutputText() {
-        assertEquals(7,TemplateStyle.entries.count { it.availableForNew })
+        assertEquals(8,TemplateStyle.entries.count { it.availableForNew })
         assertEquals(SlotSettings(),SlotSettings.read(null))
         TemplateStyle.entries.filter { it.availableForNew && it!=TemplateStyle.VINYL }.forEach { style ->
             val draft=TemplateDraft(style=style)

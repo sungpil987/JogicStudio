@@ -30,7 +30,7 @@ internal class PicksMotionPainter(private val context:Context,private val draft:
             canvas.clipRect(0f,0f,1080f,1920f)
             paint.color=draft.motionBackground()
             canvas.drawRect(0f,0f,1080f,1920f,paint)
-            if(draft.style==TemplateStyle.VINYL)disc(which)?.let { vinyl.draw(canvas,it,time,draft.vinylGeometry(which)) }
+            if(draft.style.hasVinylDisc)disc(which)?.let { vinyl.draw(canvas,it,time,draft.vinylGeometry(which)) }
             val covers=draft.mediaDrawOrder(which)
             for(n in covers) {
                 val w=draft.coverWindow(n) ?: continue
@@ -83,7 +83,7 @@ internal class PicksMotionOverlay(private val context:Context,private val draft:
         return requireNotNull(reader.frame(time)) { "카드 ${index+1} 동영상 프레임을 읽을 수 없어." }
     }
     private fun disc(index:Int):Bitmap? {
-        if(draft.style!=TemplateStyle.VINYL)return null
+        if(!draft.style.hasVinylDisc)return null
         discs[index]?.let { return it }
         while(discs.size>=2) { val e=discs.entries.first();e.value.recycle();discs.remove(e.key) }
         return loadVinylDisc(context,draft.cards[index],draft.vinylArt).also { discs[index]=it }

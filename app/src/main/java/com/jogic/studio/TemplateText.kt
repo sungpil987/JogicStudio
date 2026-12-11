@@ -18,7 +18,7 @@ internal enum class TextSlot(val label:String,val cardSpecific:Boolean=false,val
 }
 
 internal fun TemplateStyle.editableTextSlots():List<TextSlot> = when(this) {
-    TemplateStyle.PICKS -> listOf(TextSlot.BRAND,TextSlot.HEADER_META,TextSlot.TITLE,TextSlot.FOOTER,TextSlot.MARK,TextSlot.TRACK,TextSlot.ARTIST,TextSlot.DETAIL)
+    TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS -> listOf(TextSlot.BRAND,TextSlot.HEADER_META,TextSlot.TITLE,TextSlot.FOOTER,TextSlot.MARK,TextSlot.TRACK,TextSlot.ARTIST,TextSlot.DETAIL)
     TemplateStyle.VS -> listOf(TextSlot.BRAND,TextSlot.HEADER_META,TextSlot.TITLE,TextSlot.CENTER,TextSlot.PROMPT,TextSlot.MARK,TextSlot.TRACK,TextSlot.ARTIST,TextSlot.DETAIL)
     TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA -> listOf(TextSlot.BRAND,TextSlot.TITLE,TextSlot.FOOTER,TextSlot.TRACK,TextSlot.ARTIST,TextSlot.DETAIL)
     TemplateStyle.CUSTOM,TemplateStyle.VIDEO_CUSTOM -> listOf(TextSlot.BRAND,TextSlot.TITLE,TextSlot.BADGE,TextSlot.FOOTER,TextSlot.TRACK,TextSlot.ARTIST,TextSlot.DETAIL)
@@ -57,25 +57,25 @@ internal fun TemplateDraft.slotValue(index:Int,slot:TextSlot):String {
     }
     return slotSettings(index,slot).values[slot] ?: when(slot) {
         TextSlot.BRAND -> when(style) {
-            TemplateStyle.PICKS -> "JOGIC."
+            TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS -> "JOGIC."
             TemplateStyle.VS -> "JOGIC VS"
             TemplateStyle.VIDEO_CINEMA -> "JOGIC / VIDEO ARCHIVE"
             else -> "JOGIC. / VIDEO"
         }
         TextSlot.TITLE -> title.ifBlank { when(style) {
-            TemplateStyle.PICKS -> "BEST BEATS."
+            TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS -> "BEST BEATS."
             TemplateStyle.VS -> "WHICH ONE?"
             TemplateStyle.CUSTOM,TemplateStyle.VIDEO_CUSTOM -> "YOUR TITLE"
             else -> "ON SCREEN"
         } }
-        TextSlot.HEADER_META -> if(style==TemplateStyle.PICKS) "PICKS / $episode" else "ISSUE $episode"
-        TextSlot.FOOTER -> if(style==TemplateStyle.PICKS) "CURATED BY JOGIC" else "JOGIC / $episode"
+        TextSlot.HEADER_META -> if(style.isPicks) "PICKS / $episode" else "ISSUE $episode"
+        TextSlot.FOOTER -> if(style.isPicks) "CURATED BY JOGIC" else "JOGIC / $episode"
         TextSlot.MARK -> if(style==TemplateStyle.VS) if(index==0)"A." else "B." else "${(cards.size-index).toString().padStart(2,'0')}."
         TextSlot.CENTER -> "VS"
         TextSlot.PROMPT -> "YOUR PICK?"
         TextSlot.BADGE -> custom.badge
         TextSlot.TRACK -> card.title.ifBlank { when(style) {
-            TemplateStyle.PICKS -> "곡 제목"
+            TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS -> "곡 제목"
             TemplateStyle.CUSTOM,TemplateStyle.VIDEO_CUSTOM -> "TRACK NAME"
             else -> ""
         } }

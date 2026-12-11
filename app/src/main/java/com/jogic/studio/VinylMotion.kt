@@ -13,6 +13,9 @@ internal data class VinylGeometry(val sleeveX:Float,val sleeveY:Float,val sleeve
     // The sleeve is the foreground; only the part to its right is visible.
     val visibleDiscLeft get()=if(sleeveSize>0f) sleeveX+sleeveSize else centerX-radius
     companion object {
+        fun forPicks(show:Boolean)=forSleeve(show).let {
+            if(show)it.copy(sleeveY=616f,centerY=900f) else it.copy(centerY=900f)
+        }
         fun forSleeve(show:Boolean)=if(show)
             VinylGeometry(121f,576f,568f,689f,860f,270f)
         else VinylGeometry(0f,0f,0f,540f,854f,350f)

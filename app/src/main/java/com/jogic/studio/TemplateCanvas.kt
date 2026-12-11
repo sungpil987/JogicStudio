@@ -141,6 +141,14 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
     private fun motionCover(card:TemplateCard,x:Float,y:Float,w:Float,h:Float,tint:Int,motion:Boolean) {
         if(motion && card.coverVideo.isNotBlank()) videoHole(x,y,w,h) else cover(card.cover,x,y,w,h,tint)
     }
+    private fun vinylOpening(d:TemplateDraft,i:Int) {
+        val geo=d.vinylGeometry(i)
+        c.save()
+        if(d.vinylSleeve)c.clipRect(geo.visibleDiscLeft,0f,1080f,1920f)
+        c.drawCircle(geo.centerX,geo.centerY,geo.radius*356f/360f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
+        c.restore()
+    }
     fun render(d:TemplateDraft,i:Int,videoOverlay:Boolean = false,picksBodyOnly:Boolean=false) {
         typography=d.typography
         mediaTextShadow=d.cards.any { it.mediaArea!=null } || (d.style.isCustom && d.custom.layers.containsKey(if(d.style.isVideo)CustomLayer.VIDEO else CustomLayer.COVER))
@@ -173,8 +181,17 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 text(d.renderedSlot(i,TextSlot.DETAIL),65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=125)
                 text(d.renderedSlot(i,TextSlot.FOOTER),65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=35)
             }
-            TemplateStyle.PICKS -> {
+            TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS -> {
                 c.drawColor(PicksMotion.BACKGROUND)
+                if(d.style.hasVinylDisc) {
+                    // Keep the moving disc behind the stationary cover and foreground text.
+                    if(picksBodyOnly) vinylOpening(d,i)
+                    else {
+                        val disc=loadVinylDisc(context,a,d.vinylArt)
+                        try { VinylDiscPainter(d.vinylSleeve).draw(c,disc,0L,d.vinylGeometry(i)) }
+                        finally { disc.recycle() }
+                    }
+                }
                 d.coverWindow(i)?.let { w->motionCover(a,w.left,w.top,w.width,w.height,tint,picksBodyOnly) }
                 text(d.renderedSlot(i,TextSlot.BRAND),65f,105f,440,58f,white,face=heavy,role=TextRole.BRAND,maxHeight=80)
                 text(d.renderedSlot(i,TextSlot.HEADER_META),590f,122f,310,32f,gray,face=heavy,role=TextRole.META,maxHeight=60)
@@ -247,14 +264,9 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
             TemplateStyle.VINYL -> {
                 val paper=0xffeedcc3.toInt(); val dark=0xff30241e.toInt()
                 c.drawColor(paper)
-                val geo=d.vinylGeometry(i)
                 if(picksBodyOnly) {
                     // Transparent disc opening lets the rotating record sit behind ALL text.
-                    c.save()
-                    if(d.vinylSleeve)c.clipRect(geo.visibleDiscLeft,0f,1080f,1920f)
-                    c.drawCircle(geo.centerX,geo.centerY,geo.radius*356f/360f,
-                        Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
-                    c.restore()
+                    vinylOpening(d,i)
                 }
                 d.coverWindow(i)?.let { w->
                     rect(w.left+5f,w.top+8f,w.width,w.height,0xffc6ad8f.toInt())

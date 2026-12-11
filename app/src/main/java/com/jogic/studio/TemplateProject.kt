@@ -15,9 +15,12 @@ internal enum class TemplateStyle(val label: String, val description: String, va
     TAPE("카세트 믹스테이프", "레트로 · 숨은 명곡", 0xffec734f.toInt()),
     CHART("스트리트 차트", "순위 · TOP 3", 0xff75e2d1.toInt()),
     CUSTOM("나만의 디자인", "배치 · 색상 · 파형 자유 편집", 0xffd4ff4a.toInt()),
+    VINYL_PICKS("바이닐 미니멀 매거진", "TOP 3 · 회전하는 LP", 0xffef4444.toInt()),
     VIDEO("미니멀 영상", "동영상 · 검정 배경", 0xffd4ff4a.toInt()),
     VIDEO_CINEMA("영상 매거진", "동영상 · 아이보리 매거진", 0xffb34835.toInt()),
     VIDEO_CUSTOM("나만의 영상 디자인", "동영상 · 배치와 크기 자유 편집", 0xffd4ff4a.toInt());
+    val isPicks get() = this == PICKS || this == VINYL_PICKS
+    val hasVinylDisc get() = this == VINYL || this == VINYL_PICKS
     val isVideo get() = this == VIDEO || this == VIDEO_CINEMA || this == VIDEO_CUSTOM
     val isCustom get() = this == CUSTOM || this == VIDEO_CUSTOM
     val availableForNew get() = this != NIGHT && this != TAPE && this != CHART && this != ARCHIVE && this != DECODED
@@ -95,7 +98,7 @@ internal data class TemplateDraft(
     }
     companion object {
         fun defaults(style: TemplateStyle): List<TemplateCard> = when(style) {
-            TemplateStyle.PICKS, TemplateStyle.CHART -> List(3) { TemplateCard(durationMs = 18000) }
+            TemplateStyle.PICKS, TemplateStyle.VINYL_PICKS, TemplateStyle.CHART -> List(3) { TemplateCard(durationMs = 18000) }
             TemplateStyle.VS -> List(2) { TemplateCard(durationMs = 25000) }
             else -> listOf(TemplateCard(durationMs = 30000))
         }
