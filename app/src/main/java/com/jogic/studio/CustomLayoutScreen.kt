@@ -40,7 +40,8 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
     val latestDraft by rememberUpdatedState(draft)
     val latestUpdate by rememberUpdatedState(update)
     val layout=draft.custom
-    val box=layout.box(selected)
+    val indicator=selected==CustomLayer.WAVE || selected==CustomLayer.PROGRESS
+    val box=if(indicator)draft.indicatorBox(selected) else layout.box(selected)
     fun change(next:CustomLayout) { update(draft.copy(custom=next)) }
     fun changeBox(next:LayerBox) { change(layout.withBox(selected,next)) }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
@@ -86,11 +87,11 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                         Canvas(Modifier.fillMaxSize().pointerInput(selected) {
                             var px=0f;var py=0f
                             detectDragGestures(onDragStart={
-                                val b=latestDraft.custom.box(selected);px=b.x.toFloat();py=b.y.toFloat()
+                                val b=if(indicator)latestDraft.indicatorBox(selected) else latestDraft.custom.box(selected);px=b.x.toFloat();py=b.y.toFloat()
                             }) { event,amount ->
                                 event.consume()
                                 val current=latestDraft
-                                val old=current.custom.box(selected)
+                                val old=if(indicator)current.indicatorBox(selected) else current.custom.box(selected)
                                 px=(px+amount.x*100f/size.width.coerceAtLeast(1)).coerceIn(0f,(100-old.w).toFloat())
                                 py=(py+amount.y*100f/size.height.coerceAtLeast(1)).coerceIn(0f,(100-old.h).toFloat())
                                 val moved=old.copy(x=px.roundToInt(),y=py.roundToInt(),mediaArea=null)
@@ -110,7 +111,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                     Text("01 / 배치할 요소",fontWeight=FontWeight.Bold,color=Muted)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         availableLayers.forEach { layer ->
-                            FilterChip(selected=selected==layer,onClick={selected=layer},label={Text(layer.label+(if(layout.box(layer).visible)"" else " · 숨김"))})
+                            FilterChip(selected=selected==layer,onClick={selected=layer},label={Text(layer.label+(if((if(layer==CustomLayer.WAVE || layer==CustomLayer.PROGRESS)draft.indicatorBox(layer) else layout.box(layer)).visible)"" else " · 숨김"))})
                         }
                     }
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -152,7 +153,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                             Modifier.fillMaxWidth(),label={Text(slot.label)},maxLines=if(slot==TextSlot.DETAIL)3 else 2)
                     }
                     Text("글자 크기·개별 색과 폰트는 기존 ‘글씨 · 폰트 설정’에서 바꿀 수 있어.",color=Muted,fontSize=12.sp)
-                    OutlinedButton(onClick={changeBox(defaultLayer(selected))},modifier=Modifier.fillMaxWidth()) { Text("선택 요소 배치 초기화") }
+                    OutlinedButton(onClick={if(indicator)update(draft.withIndicatorBox(selected,null)) else changeBox(defaultLayer(selected))},modifier=Modifier.fillMaxWidth()) { Text("선택 요소 배치 초기화") }
                     HorizontalDivider()
                     Text("02 / 배경과 색상",fontWeight=FontWeight.Bold,color=Muted)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {

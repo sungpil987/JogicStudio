@@ -186,8 +186,10 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
                 text(d.renderedSlot(i,TextSlot.DETAIL),65f,1580f,840,35f,gray,2,role=TextRole.DETAIL,maxHeight=95)
                 if(!picksBodyOnly) {
-                    round(65f,1680f,840f,8f,4f,0xff484848.toInt())
-                    circle(65f,1684f,8f,tint)
+                    d.progressWindow()?.let { w->
+                        round(w.left,w.top,w.width,w.height,4f,0xff484848.toInt())
+                        circle(w.left,w.centerY,8f,tint)
+                    }
                 }
                 text(d.renderedSlot(i,TextSlot.FOOTER),65f,1715f,840,32f,gray,role=TextRole.META,maxHeight=100)
             }

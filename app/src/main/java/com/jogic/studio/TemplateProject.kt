@@ -72,7 +72,7 @@ internal data class TemplateDraft(
     val resolvedWaveColor get()=if(style.isCustom) custom.waveColor else waveColor ?: defaultWaveColor(style)
 
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
-        .put("episode",episode).put("cards",JSONArray(cards.map { it.json() }))
+        .put("episode",episode).put("indicatorLayoutVersion",1).put("cards",JSONArray(cards.map { it.json() }))
         .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name).put("waveColor",waveColor).put("vinylText",vinylText.json()).put("textSlots",textSlots.json())
     fun validate() {
         if(style.isVideo) {
@@ -107,7 +107,7 @@ internal data class TemplateDraft(
                 j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f),
                 readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true),CustomLayout.read(j.optJSONObject("custom")),
                 j.optBoolean("vinylSleeve",true),runCatching { VinylArt.valueOf(j.optString("vinylArt","LABEL")) }.getOrDefault(VinylArt.LABEL),
-                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null,VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")))
+                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null,VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots"))).let { if(j.optInt("indicatorLayoutVersion",0)==0)it.migrateIndicatorPlacement() else it }
         }
     }
 }

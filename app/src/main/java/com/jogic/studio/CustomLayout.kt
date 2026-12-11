@@ -36,7 +36,7 @@ internal fun defaultLayer(layer:CustomLayer)=when(layer) {
     CustomLayer.DETAIL->LayerBox(6,84,82,7)
     CustomLayer.BADGE->LayerBox(72,6,18,4,false,true)
     CustomLayer.META->LayerBox(6,92,82,3,false)
-    CustomLayer.WAVE->LayerBox(6,96,78,4)
+    CustomLayer.WAVE->LayerBox(6,90,78,4)
     CustomLayer.PROGRESS->LayerBox(6,94,78,2)
     CustomLayer.VIDEO->LayerBox(6,27,88,46)
 }

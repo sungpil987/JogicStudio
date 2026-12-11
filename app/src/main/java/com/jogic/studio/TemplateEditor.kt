@@ -291,6 +291,45 @@ private fun VideoMotionPreview(draft:TemplateDraft,modifier:Modifier,renderWidth
 private fun templateSeconds(ms:Long):String = if(ms%1000L==0L) (ms/1000).toString() else String.format(java.util.Locale.US,"%.1f",ms/1000f)
 
 @Composable
+private fun IndicatorPlacementControls(draft:TemplateDraft,enabled:Boolean,onChange:(CustomLayer,LayerBox?)->Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf(CustomLayer.WAVE) }
+    OutlinedButton(onClick={expanded=!expanded},enabled=enabled,modifier=Modifier.fillMaxWidth()) {
+        Text(if(expanded)"파형 · 재생바 위치 설정 접기" else "파형 · 재생바 위치 설정")
+    }
+    if(!expanded)return
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        listOf(CustomLayer.WAVE,CustomLayer.PROGRESS).forEach { layer ->
+            FilterChip(selected=selected==layer,onClick={selected=layer},label={Text(layer.label)},enabled=enabled)
+        }
+    }
+    val box=draft.indicatorBox(selected)
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("${selected.label} 표시",Modifier.weight(1f))
+        Switch(checked=box.visible,onCheckedChange={onChange(selected,box.copy(visible=it))},enabled=enabled)
+    }
+    Text("좌우 위치 · 왼쪽 ${box.x}% / 오른쪽 ${100-box.x-box.w}%",fontSize=13.sp)
+    Slider(value=box.x.toFloat(),onValueChange={onChange(selected,box.copy(x=it.roundToLong().toInt()))},
+        valueRange=0f..(100-box.w).coerceAtLeast(1).toFloat(),enabled=enabled&&box.w<100)
+    Text("상하 위치 · 위 ${box.y}%",fontSize=13.sp)
+    Slider(value=box.y.toFloat(),onValueChange={onChange(selected,box.copy(y=it.roundToLong().toInt()))},
+        valueRange=0f..(100-box.h).coerceAtLeast(1).toFloat(),enabled=enabled&&box.h<100)
+    Text("가로 길이 · ${box.w}%",fontSize=13.sp)
+    Slider(value=box.w.toFloat(),onValueChange={val width=it.roundToLong().toInt()
+        onChange(selected,box.copy(x=(box.x+(box.w-width)/2f).roundToLong().toInt(),w=width).fit())},
+        valueRange=5f..100f,enabled=enabled)
+    if(selected==CustomLayer.WAVE) {
+        Text("파형 높이 · ${box.h}%",fontSize=13.sp)
+        Slider(value=box.h.toFloat().coerceIn(2f,30f),onValueChange={onChange(selected,box.copy(h=it.roundToLong().toInt()).fit())},
+            valueRange=2f..30f,enabled=enabled)
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick={onChange(selected,box.copy(x=(100-box.w)/2))},enabled=enabled,modifier=Modifier.weight(1f)) { Text("가로 중앙") }
+        OutlinedButton(onClick={onChange(selected,null)},enabled=enabled,modifier=Modifier.weight(1f)) { Text("기본 배치") }
+    }
+    Text("기본 파형은 재생바 바로 위에 따라가고, 따로 움직이면 선택한 위치에 고정돼.",color=Muted,fontSize=12.sp)
+}
+@Composable
 private fun MediaAreaControls(draft:TemplateDraft,index:Int,enabled:Boolean,onArea:(MediaArea?)->Unit,onFull:()->Unit) {
     val area=draft.mediaControlArea(index)
     Text(if(draft.style.isVideo)"영상 영역 크기" else "앨범 커버 / 영상 영역 크기",fontWeight=FontWeight.Bold)
@@ -414,6 +453,11 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         playheadMs=if(updated==null || previous==null || previous.audio!=updated.audio || previous.video!=updated.video || previous.startMs!=updated.startMs || previous.videoTrimStartMs!=updated.videoTrimStartMs || previous.coverVideoStartMs!=updated.coverVideoStartMs) 0L
             else playheadMs.coerceIn(0L,updated.durationMs)
         output?.parentFile?.deleteRecursively();output=null;status="";update(next)
+    }
+    fun applyIndicatorPlacement(layer:CustomLayer,box:LayerBox?) {
+        val current=latest
+        change(current.withIndicatorBox(layer,box))
+        if(index==0)playheadMs=maxOf(playheadMs,PicksMotion.introEnd(current.cards[0].durationMs))
     }
     fun applyMediaArea(which:Int,area:MediaArea?,full:Boolean=false) {
         val current=latest
@@ -719,6 +763,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 if(d.waveform) WaveColorPicker(d.resolvedWaveColor,!busy,
                     onColor={ color->change(if(d.style.isCustom)d.copy(custom=d.custom.copy(waveColor=color)) else d.copy(waveColor=color)) },
                     onReset={change(if(d.style.isCustom)d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))})
+                if(d.style.usesDesignMotion)IndicatorPlacementControls(d,!busy,::applyIndicatorPlacement)
 
             } else {
             if(d.style==TemplateStyle.VINYL) {
@@ -847,7 +892,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("오디오 파형",fontWeight=FontWeight.Bold)
-                    Text(if(d.style==TemplateStyle.VINYL) "COLLECTION 위 구분선에 파형 표시" else "영상 하단에 음악에 맞춰 움직이는 파형 표시",color=Muted,fontSize=12.sp)
+                    Text("재생바 위에서 음악에 맞춰 움직이는 파형",color=Muted,fontSize=12.sp)
                 }
                 Switch(checked=d.waveform,onCheckedChange={change(d.copy(waveform=it))},enabled=!busy)
             }
@@ -857,6 +902,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 },onReset={
                     change(if(d.style.isCustom) d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))
                 })
+            if(d.style.usesDesignMotion)IndicatorPlacementControls(d,!busy,::applyIndicatorPlacement)
             TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
             if(showSettings) {
             OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)

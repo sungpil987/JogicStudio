@@ -27,13 +27,42 @@ internal fun TemplateDraft.coverWindow(index:Int):VideoGeometry.Window? {
     if(style==TemplateStyle.CUSTOM)return if(custom.box(CustomLayer.COVER).visible)baseCoverWindow(index) else null
     return cards[index].mediaArea?.window() ?: baseCoverWindow(index)
 }
-internal fun TemplateDraft.progressWindow():VideoGeometry.Window?=when(style) {
-    TemplateStyle.PICKS -> VideoGeometry.Window(65f,1680f,840f,8f)
-    TemplateStyle.VS -> VideoGeometry.Window(65f,1787f,840f,8f)
-    TemplateStyle.VINYL -> VideoGeometry.Window(65f,VinylWaveLayout.BASELINE,840f,8f)
-    TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA -> VideoGeometry.Window(65f,1810f,950f,8f)
-    TemplateStyle.CUSTOM,TemplateStyle.VIDEO_CUSTOM -> custom.box(CustomLayer.PROGRESS).let {
-        if(it.visible)VideoGeometry.Window(it.left,it.top+it.height/2f-4f,it.width,8f) else null
-    }
-    else -> null
+/** Shared project-wide indicator placement. Unedited wave stays just above the bar. */
+internal fun TemplateDraft.defaultProgressBox():LayerBox=when(style) {
+    TemplateStyle.VINYL -> LayerBox(6,89,78,2)
+    TemplateStyle.CUSTOM,TemplateStyle.VIDEO_CUSTOM -> defaultLayer(CustomLayer.PROGRESS)
+    TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA -> LayerBox(6,96,88,2)
+    else -> LayerBox(6,96,78,2)
+}
+internal fun TemplateDraft.indicatorBox(layer:CustomLayer):LayerBox {
+    require(layer==CustomLayer.WAVE || layer==CustomLayer.PROGRESS)
+    custom.layers[layer]?.let { return it.fit() }
+    if(layer==CustomLayer.PROGRESS)return defaultProgressBox()
+    val progress=indicatorBox(CustomLayer.PROGRESS)
+    val height=if(style==TemplateStyle.VINYL)5 else if(style.isVideo && !style.isCustom)3 else 4
+    val gap=if(style==TemplateStyle.VINYL && CustomLayer.PROGRESS !in custom.layers)0 else 1
+    return LayerBox(progress.x,(progress.y+progress.h/2-height-gap).coerceAtLeast(0),progress.w,height).fit()
+}
+internal fun TemplateDraft.withIndicatorBox(layer:CustomLayer,box:LayerBox?)=
+    copy(custom=if(box==null)custom.copy(layers=custom.layers-layer) else custom.withBox(layer,box))
+internal fun TemplateDraft.progressWindow():VideoGeometry.Window? {
+    if(!style.usesDesignMotion)return null
+    val box=indicatorBox(CustomLayer.PROGRESS)
+    val top=if(style==TemplateStyle.VINYL && CustomLayer.PROGRESS !in custom.layers)VinylWaveLayout.BASELINE else box.top+box.height/2f-4f
+    return if(box.visible)VideoGeometry.Window(box.left,top,box.width,8f) else null
+}
+internal fun TemplateDraft.waveWindow():VideoGeometry.Window? {
+    if(!style.usesDesignMotion)return VideoGeometry.Window(65f,1825f,840f,80f)
+    val box=indicatorBox(CustomLayer.WAVE)
+    return if(box.visible)VideoGeometry.window(box) else null
+}
+
+/** Older custom projects sometimes stored the previous bottom-wave placement explicitly. */
+internal fun TemplateDraft.migrateIndicatorPlacement():TemplateDraft {
+    if(!style.usesDesignMotion)return this
+    val wave=custom.layers[CustomLayer.WAVE] ?: return this
+    val bar=indicatorBox(CustomLayer.PROGRESS)
+    if(wave.y+wave.h<bar.y+bar.h/2)return this
+    val height=minOf(wave.h,(bar.y+bar.h/2-1).coerceAtLeast(2))
+    return withIndicatorBox(CustomLayer.WAVE,wave.copy(y=(bar.y+bar.h/2-height-1).coerceAtLeast(0),h=height))
 }
