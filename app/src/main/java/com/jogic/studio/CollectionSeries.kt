@@ -20,8 +20,23 @@ internal fun TemplateDraft.cardLabel(index:Int):String=when {
     style==TemplateStyle.VS -> if(index==0)"A" else "B"
     else -> "곡 ${index+1}"
 }
-internal fun TemplateDraft.canAddCard()=style!=TemplateStyle.VS && !style.isVideo && cards.size<8 && totalMs<=58000 &&
-    (style!=TemplateStyle.COLLECTION || collection.canAppend(cards.size))
+internal fun TemplateDraft.canAddCard()=style.isPicks ||
+    (style!=TemplateStyle.VS && !style.isVideo && cards.size<8 && totalMs<=58000 &&
+        (style!=TemplateStyle.COLLECTION || collection.canAppend(cards.size)))
+
+/** Ranked projects have no total duration/card-count cap. Per-song trim is unchanged. */
+internal fun TemplateDraft.newCardDuration()=if(style.isPicks)10000L else minOf(10000L,59000L-totalMs)
+internal fun TemplateDraft.maxCardDuration(index:Int):Long {
+    val card=cards[index]
+    val budget=if(style.isPicks)59000L else (59000L-(totalMs-card.durationMs)).coerceAtLeast(1000L)
+    val source=if(card.audio.isBlank())59000L else (card.sourceMs-card.startMs).coerceAtLeast(1000L)
+    return minOf(budget,source)
+}
+internal fun TemplateDraft.canExportDuration()=style.isPicks || totalMs<=59000L
+/** Keep only neighbors loaded; the next page is ready for the swipe. */
+internal fun TemplateDraft.previewCardIndices(index:Int):List<Int> =
+    if(style==TemplateStyle.VS)cards.indices.toList()
+    else listOf(index,index+1,index-1).filter { it in cards.indices }
 
 /** A new installment preserves series design and never alters the source video's music or cards. */
 internal fun TemplateDraft.nextCollectionPart(id:String,episode:String):TemplateDraft? {

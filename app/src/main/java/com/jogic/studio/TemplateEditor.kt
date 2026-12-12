@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -207,21 +209,27 @@ internal fun TemplateImage(draft:TemplateDraft,index:Int,modifier:Modifier=Modif
 private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifier:Modifier,renderWidth:Int) {
     val context=LocalContext.current
     val width=renderWidth.coerceAtMost(720)
-    var bodies by remember(draft,width) { mutableStateOf<List<Bitmap?>>(emptyList()) }
+    var bodies by remember(draft,width) { mutableStateOf<Map<Int,Bitmap?>>(emptyMap()) }
     val audioKeys=draft.cards.map { Triple(it.audio,it.startMs,it.durationMs) }
     val videoKeys=draft.cards.map { Triple(it.coverVideo,it.coverVideoMs,it.coverVideoStartMs) }
     var waves by remember(audioKeys,draft.waveform) { mutableStateOf<Map<Int,WaveSamples>>(emptyMap()) }
     var videos by remember(videoKeys) { mutableStateOf<Map<Int,Bitmap>>(emptyMap()) }
     val currentIndex by rememberUpdatedState(index)
     val currentTime by rememberUpdatedState(localMs)
-    LaunchedEffect(draft,width) {
-        bodies=withContext(Dispatchers.IO) { draft.cards.indices.map { runCatching { renderTemplate(context,draft,it,width,picksBodyOnly=true) }.getOrNull() } }
+    val neighbors=draft.previewCardIndices(index)
+    LaunchedEffect(draft,width,index) {
+        bodies=bodies.filterKeys { it in neighbors }
+        for(n in neighbors) if(n !in bodies) {
+            val image=withContext(Dispatchers.IO) { runCatching { renderTemplate(context,draft,n,width,picksBodyOnly=true) }.getOrNull() }
+            bodies=bodies+(n to image)
+        }
     }
-    LaunchedEffect(audioKeys,draft.waveform) {
+    LaunchedEffect(audioKeys,draft.waveform,index) {
         if(draft.waveform) {
-            for((n,card) in draft.cards.withIndex()) {
+            waves=waves.filterKeys { it in neighbors }
+            for(n in neighbors) if(n !in waves) {
                 try {
-                    val samples=withContext(Dispatchers.IO) { WaveAnalyzer.read(context,card) }
+                    val samples=withContext(Dispatchers.IO) { WaveAnalyzer.read(context,draft.cards[n]) }
                     waves=waves+(n to samples)
                 } catch(e:CancellationException) { throw e }
                 catch(_:Exception) { waves=waves+(n to WaveSamples.EMPTY) }
@@ -250,10 +258,14 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
         }
     }
     val discKeys=draft.cards.map { it.cover }
-    var discs by remember(discKeys,draft.vinylArt,draft.style) { mutableStateOf<List<Bitmap?>>(emptyList()) }
-    LaunchedEffect(discKeys,draft.vinylArt,draft.style) {
-        if(draft.style.hasVinylDisc)discs=withContext(Dispatchers.IO) {
-            draft.cards.map { runCatching { loadVinylDisc(context,it,draft.vinylArt) }.getOrNull() }
+    var discs by remember(discKeys,draft.vinylArt,draft.style) { mutableStateOf<Map<Int,Bitmap?>>(emptyMap()) }
+    LaunchedEffect(discKeys,draft.vinylArt,draft.style,index) {
+        if(draft.style.hasVinylDisc) {
+            discs=discs.filterKeys { it in neighbors }
+            for(n in neighbors) if(n !in discs) {
+                val image=withContext(Dispatchers.IO) { runCatching { loadVinylDisc(context,draft.cards[n],draft.vinylArt) }.getOrNull() }
+                discs=discs+(n to image)
+            }
         }
     }
     val painter=remember(draft) { PicksMotionPainter(context,draft) }
@@ -265,7 +277,7 @@ private fun PicksMotionPreview(draft:TemplateDraft,index:Int,localMs:Long,modifi
             c.translate((size.width-1080f*scale)/2f,(size.height-1920f*scale)/2f)
             c.scale(scale,scale)
             c.clipRect(0f,0f,1080f,1920f)
-            painter.draw(c,index,localMs,{ bodies.getOrNull(it) },{ n,_->videos[n] },{ discs.getOrNull(it) }) { waves[it] }
+            painter.draw(c,index,localMs,{ bodies[it] },{ n,_->videos[n] },{ discs[it] }) { waves[it] }
             c.restore()
         }
     }
@@ -609,7 +621,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 if(d.waveform && indices.any { d.cards[it].audio.isNotBlank() }) {
                     status="오디오 파형 준비 중…"
                     try {
-                        withContext(Dispatchers.IO) { indices.forEach { WaveAnalyzer.read(ctx,d.cards[it]) } }
+                        withContext(Dispatchers.IO) { (if(d.style.isPicks) listOf(point.index) else indices.toList()).forEach { WaveAnalyzer.read(ctx,d.cards[it]) } }
                         status=""
                     } catch(e:CancellationException) { throw e }
                     catch(_:Exception) { status="파형을 분석하지 못했어. 음악은 재생할게." }
@@ -698,7 +710,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             TextButton(onClick=close,enabled=!busy&&!playing) { Text("‹ 목록") }
             Column(Modifier.weight(1f)) {
                 Text("JOGIC ${d.style.name}",fontWeight=FontWeight.Black,fontSize=18.sp)
-                Text(if(d.style.isVideo && card.video.isBlank()) "자동 저장 · 동영상 선택 전" else "자동 저장 · ${templateSeconds(d.totalMs)}초 / ${if(d.style.isVideo) 180 else 59}초",fontSize=12.sp,color=if(!d.style.isVideo&&d.totalMs>59000)Color(0xffff6671) else Muted)
+                Text(if(d.style.isVideo && card.video.isBlank()) "자동 저장 · 동영상 선택 전" else if(d.style.isPicks) "자동 저장 · TOP ${d.cards.size} · ${templateSeconds(d.totalMs)}초" else "자동 저장 · ${templateSeconds(d.totalMs)}초 / ${if(d.style.isVideo) 180 else 59}초",fontSize=12.sp,color=if(!d.style.isVideo&&!d.canExportDuration())Color(0xffff6671) else Muted)
             }
             TextButton(onClick={stop();expandedPreview=true},enabled=!busy) { Text("크게 보기") }
         }
@@ -720,12 +732,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             if(status.isNotBlank()) Text(status,color=if(status.contains("실패")||status.contains("초과"))Color(0xffff7777) else Lime,fontSize=13.sp)
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(!d.style.isVideo && section!=EditorSection.CARDS && section!=EditorSection.LP) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    d.cards.forEachIndexed { n,_ ->
-                        val label=d.cardLabel(n)
-                        FilterChip(selected=i==n,onClick={focus.clearFocus();selectCard(n)},enabled=!busy,label={Text(label)})
-                    }
-                }
+                CardSelector(d,i,!busy,false) { n->focus.clearFocus();selectCard(n) }
             }
             when(section) {
                 EditorSection.TEXT -> {
@@ -782,14 +789,12 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 if(i==0)playheadMs=maxOf(playheadMs,PicksMotion.introEnd(card.durationMs))
             }
             Text("곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                d.cards.forEachIndexed { n,c ->
-                    val label=d.cardLabel(n)
-                    FilterChip(selected=i==n,onClick={selectCard(n)},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
-                }
-                if(d.canAddCard())
-                    AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size;playheadMs=0L},enabled=!busy,label={Text("+ 추가")})
-            }
+            if(d.style.isPicks) Text("TOP ${d.cards.size} · 곡 수 제한 없이 추가 가능",fontWeight=FontWeight.Bold,color=Lime)
+            CardSelector(d,i,!busy,true,::selectCard)
+            if(d.canAddCard()) OutlinedButton(onClick={
+                change(d.copy(cards=d.cards+TemplateCard(durationMs=d.newCardDuration())))
+                index=d.cards.size;playheadMs=0L
+            },enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text("+ 곡 추가") }
             if(d.style==TemplateStyle.COLLECTION && !d.collection.canAppend(d.cards.size))
                 Text("목표 곡 수에 도달했어. 곡을 더 추가하려면 목표 숫자를 늘려줘.",color=Muted,fontSize=12.sp)
             if(d.style!=TemplateStyle.VS&&d.cards.size>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -892,8 +897,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 }
                 TextButton(onClick={patch(i,card.copy(audio="",audioName="",sourceMs=0,startMs=0))},enabled=!busy) { Text("음원 제거") }
             }
-            val remaining=(59000-(d.totalMs-card.durationMs)).coerceAtLeast(1000)
-            val maxLength=minOf(remaining,if(card.audio.isBlank())59000 else (card.sourceMs-card.startMs).coerceAtLeast(1000))
+            val maxLength=d.maxCardDuration(i)
             Text("카드 재생 길이: ${templateSeconds(card.durationMs)}초",fontWeight=FontWeight.Bold)
             Slider(value=card.durationMs.toFloat().coerceIn(1000f,maxLength.coerceAtLeast(1001).toFloat()),
                 onValueChange={patch(i,card.copy(durationMs=((it/100).roundToLong()*100).coerceIn(1000,maxLength)))},
@@ -979,7 +983,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Button(onClick={saveGallery()},enabled=!busy,modifier=Modifier.weight(1f)) { Text("갤러리 저장") }
                 OutlinedButton(onClick={savePicker.launch("JOGIC_${d.style.name}_${d.episode}.mp4")},enabled=!busy,modifier=Modifier.weight(1f)) { Text("파일로 저장") }
             }
-        } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&(if(d.style.isVideo)card.video.isNotBlank() else d.totalMs<=59000)) {
+        } else Button(onClick={export()},modifier=Modifier.fillMaxWidth().padding(vertical=8.dp),enabled=!busy&&(if(d.style.isVideo)card.video.isNotBlank() else d.canExportDuration())) {
             Text(if(busy)"처리 중…" else "MP4 내보내기 · ${templateSeconds(d.totalMs)}초")
         }
 
@@ -1032,13 +1036,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                             Modifier.height(height).aspectRatio(9f/16),renderWidth=1080,playheadMs=playheadMs.coerceIn(0L,card.durationMs),videoPlaying=videoPlaying,videoStartMs=videoStartMs,videoGeneration=viewGeneration,onVideoPosition=videoPosition,onVideoDone=videoDone,onVideoError=videoError)
                     }
                     PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
-                    if(!d.style.isVideo) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        d.cards.forEachIndexed { n,c ->
-                            val label=d.cardLabel(n)
-                            FilterChip(selected=(i)==n,
-                                onClick={selectCard(n)},enabled=!busy,label={Text(label)})
-                        }
-                    }
+                    if(!d.style.isVideo) CardSelector(d,i,!busy,false,::selectCard)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
                         else {
@@ -1118,6 +1116,22 @@ private fun SlotTextField(d:TemplateDraft,index:Int,slot:TextSlot,enabled:Boolea
         if(!visible) Text("숨김 상태 · 스위치를 켜면 다시 표시돼.",fontSize=12.sp,color=Muted)
         if(slot.fixed) TextButton(onClick={update(d.withSlotValue(index,slot,null).withSlotVisibility(index,slot,true))},enabled=enabled) {
             Text(if(d.style==TemplateStyle.COLLECTION && slot==TextSlot.MARK)"자동 수집 번호 복원" else "기본 문구 복원")
+        }
+    }
+}
+
+@Composable
+private fun CardSelector(d:TemplateDraft,index:Int,enabled:Boolean,showLength:Boolean,onSelect:(Int)->Unit) {
+    val state=rememberLazyListState()
+    LaunchedEffect(index,d.cards.size) {
+        if(index in d.cards.indices && state.layoutInfo.visibleItemsInfo.none { it.index==index })
+            state.scrollToItem(index)
+    }
+    LazyRow(Modifier.fillMaxWidth(),state=state,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        items(d.cards.size) { n ->
+            val label=d.cardLabel(n)
+            FilterChip(selected=index==n,onClick={onSelect(n)},enabled=enabled,
+                label={Text(if(showLength)"$label · ${templateSeconds(d.cards[n].durationMs)}초" else label)})
         }
     }
 }

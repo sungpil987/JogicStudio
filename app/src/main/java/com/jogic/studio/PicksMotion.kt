@@ -1,6 +1,6 @@
 package com.jogic.studio
 
-/** Timing lives inside the current clips, so audio trims and the 59-second limit are unchanged. */
+/** Timing lives inside the current clips, so audio trims and the per-card clip limit are unchanged. */
 internal object PicksMotion {
     val BACKGROUND=0xff141414.toInt()
     const val HOLD_MS=1200L

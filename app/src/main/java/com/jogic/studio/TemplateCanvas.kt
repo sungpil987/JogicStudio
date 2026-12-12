@@ -206,7 +206,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                     text(d.renderedSlot(i,TextSlot.TRACK),65f,1280f,950,76f,white,2,heavy,role=TextRole.TRACK,maxHeight=175)
                     text(d.renderedSlot(i,TextSlot.ARTIST),65f,1465f,950,45f,gray,2,role=TextRole.ARTIST,maxHeight=100)
                 } else {
-                text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
+                text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f*minOf(1f,3f/(maxOf(2,d.cards.size.toString().length)+1)),white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
                 text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
                 text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
                 }

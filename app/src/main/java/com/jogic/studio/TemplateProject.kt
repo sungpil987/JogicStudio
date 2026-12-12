@@ -88,7 +88,8 @@ internal data class TemplateDraft(
             require(c.videoTrimStartMs>=0 && c.videoTrimStartMs+c.durationMs<=c.videoSourceMs) { "동영상 재생 구간을 확인해줘." }
             return
         }
-        require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
+        require(cards.isNotEmpty()) { "곡을 한 개 이상 추가해줘." }
+        require(style.isPicks || totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
         if(style==TemplateStyle.COLLECTION)require(collection.isValid(cards.size)) { "수집 번호와 목표 곡 수를 확인해줘." }
         cards.forEachIndexed { i,c ->
