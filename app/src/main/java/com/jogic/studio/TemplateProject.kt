@@ -16,11 +16,12 @@ internal enum class TemplateStyle(val label: String, val description: String, va
     CHART("스트리트 차트", "순위 · TOP 3", 0xff75e2d1.toInt()),
     CUSTOM("나만의 디자인", "배치 · 색상 · 파형 자유 편집", 0xffd4ff4a.toInt()),
     VINYL_PICKS("바이닐 미니멀 매거진", "TOP 3 · 회전하는 LP", 0xffef4444.toInt()),
+    COLLECTION("명곡 수집 시리즈", "1/100 · LP와 함께 곡 모으기", 0xffe9b673.toInt()),
     VIDEO("미니멀 영상", "동영상 · 검정 배경", 0xffd4ff4a.toInt()),
     VIDEO_CINEMA("영상 매거진", "동영상 · 아이보리 매거진", 0xffb34835.toInt()),
     VIDEO_CUSTOM("나만의 영상 디자인", "동영상 · 배치와 크기 자유 편집", 0xffd4ff4a.toInt());
     val isPicks get() = this == PICKS || this == VINYL_PICKS
-    val hasVinylDisc get() = this == VINYL || this == VINYL_PICKS
+    val hasVinylDisc get() = this == VINYL || this == VINYL_PICKS || this == COLLECTION
     val isVideo get() = this == VIDEO || this == VIDEO_CINEMA || this == VIDEO_CUSTOM
     val isCustom get() = this == CUSTOM || this == VIDEO_CUSTOM
     val availableForNew get() = this != NIGHT && this != TAPE && this != CHART && this != ARCHIVE && this != DECODED
@@ -69,14 +70,15 @@ internal data class TemplateDraft(
     val vinylArt:VinylArt = VinylArt.LABEL,
     val waveColor:Int? = null,
     val vinylText:VinylTextSettings = VinylTextSettings(),
-    val textSlots:SlotSettings = SlotSettings()
+    val textSlots:SlotSettings = SlotSettings(),
+    val collection:CollectionSeries = CollectionSeries()
 ) {
     val totalMs get() = cards.sumOf { it.durationMs }
     val resolvedWaveColor get()=if(style.isCustom) custom.waveColor else waveColor ?: defaultWaveColor(style)
 
     fun json() = JSONObject().put("id",id).put("style",style.name).put("title",title)
         .put("episode",episode).put("indicatorLayoutVersion",1).put("cards",JSONArray(cards.map { it.json() }))
-        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name).put("waveColor",waveColor).put("vinylText",vinylText.json()).put("textSlots",textSlots.json())
+        .put("fade",fade).put("volume",volume.toDouble()).put("typography",writeTypography(typography)).put("waveform",waveform).put("custom",custom.json()).put("vinylSleeve",vinylSleeve).put("vinylArt",vinylArt.name).put("waveColor",waveColor).put("vinylText",vinylText.json()).put("textSlots",textSlots.json()).put("collectionStart",collection.start).put("collectionTotal",collection.total)
     fun validate() {
         if(style.isVideo) {
             require(cards.size==1) { "영상 디자인은 동영상 한 개를 넣어줘." }
@@ -88,6 +90,7 @@ internal data class TemplateDraft(
         }
         require(cards.isNotEmpty() && totalMs <= 59000) { "전체 영상 길이를 59초 이하로 맞춰줘." }
         require(style != TemplateStyle.VS || cards.size == 2) { "VS는 두 곡을 넣어줘." }
+        if(style==TemplateStyle.COLLECTION)require(collection.isValid(cards.size)) { "수집 번호와 목표 곡 수를 확인해줘." }
         cards.forEachIndexed { i,c ->
             require(c.durationMs in 1000..59000) { "${i+1}번 카드 길이를 확인해줘." }
             if(style.usesPageMotion && c.coverVideo.isNotBlank()) require(c.coverVideoMs>=1000 && c.coverVideoStartMs in 0..VideoTrim.maxStart(c.coverVideoMs)) { "${i+1}번 커버 영상을 다시 골라줘." }
@@ -110,7 +113,8 @@ internal data class TemplateDraft(
                 j.optBoolean("fade",true),j.optDouble("volume",1.0).toFloat().coerceIn(0f,1f),
                 readTypography(j.optJSONObject("typography")),j.optBoolean("waveform",true),CustomLayout.read(j.optJSONObject("custom")),
                 j.optBoolean("vinylSleeve",true),runCatching { VinylArt.valueOf(j.optString("vinylArt","LABEL")) }.getOrDefault(VinylArt.LABEL),
-                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null,VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots"))).let { if(j.optInt("indicatorLayoutVersion",0)==0)it.migrateIndicatorPlacement() else it }
+                if(j.has("waveColor")&&!j.isNull("waveColor"))j.optInt("waveColor") else null,VinylTextSettings.read(j.optJSONObject("vinylText")),SlotSettings.read(j.optJSONObject("textSlots")),
+                CollectionSeries(j.optInt("collectionStart",1),j.optInt("collectionTotal",100)).fit(a.length().coerceAtLeast(1))).let { if(j.optInt("indicatorLayoutVersion",0)==0)it.migrateIndicatorPlacement() else it }
         }
     }
 }

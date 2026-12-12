@@ -118,6 +118,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
         val endSize=when(d.style) {
             TemplateStyle.VS->110f
             TemplateStyle.VINYL->100f
+            TemplateStyle.COLLECTION->78f
             TemplateStyle.VIDEO,TemplateStyle.VIDEO_CINEMA->90f
             else->92f
         }
@@ -133,7 +134,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
         val x=65f+(endX-65f)*t
         val align=if(box?.centered==true)1f else 1f-t
         text(d.motionTitleText(),x,y,width,110f+(endSize-110f)*t,color,if(box!=null)4 else 2,face,
-            role=TextRole.TITLE,maxHeight=box?.height?.toInt() ?: 230,centerFraction=align,verticalCenterFraction=1f-t)
+            role=TextRole.TITLE,maxHeight=box?.height?.toInt() ?: if(d.style==TemplateStyle.COLLECTION && t>.99f)155 else 230,centerFraction=align,verticalCenterFraction=1f-t)
     }
     private fun videoHole(x:Float,y:Float,w:Float,h:Float) {
         c.drawRect(x,y,x+w,y+h,Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
@@ -181,7 +182,7 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 text(d.renderedSlot(i,TextSlot.DETAIL),65f,1670f,950,34f,fg,3,role=TextRole.DETAIL,maxHeight=125)
                 text(d.renderedSlot(i,TextSlot.FOOTER),65f,1830f,950,25f,muted,role=TextRole.META,maxHeight=35)
             }
-            TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS -> {
+            TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS,TemplateStyle.COLLECTION -> {
                 c.drawColor(PicksMotion.BACKGROUND)
                 if(d.style.hasVinylDisc) {
                     // Keep the moving disc behind the stationary cover and foreground text.
@@ -198,9 +199,17 @@ internal class TemplatePainter(val context: Context,val c: Canvas) {
                 if(d.renderedSlot(i,TextSlot.BRAND).isNotBlank() || d.renderedSlot(i,TextSlot.HEADER_META).isNotBlank())
                     line(65f,190f,840f,0xff555555.toInt())
                 if(!picksBodyOnly) picksTitle(d,1f)
+                if(d.style==TemplateStyle.COLLECTION) {
+                    // Series number is deliberately independent from track rank and changes with each card.
+                    text(d.renderedSlot(i,TextSlot.MARK),65f,403f,950,145f,tint,face=heavy,center=true,role=TextRole.ACCENT,maxHeight=178)
+                    line(65f,1240f,950f,0xff555555.toInt())
+                    text(d.renderedSlot(i,TextSlot.TRACK),65f,1280f,950,76f,white,2,heavy,role=TextRole.TRACK,maxHeight=175)
+                    text(d.renderedSlot(i,TextSlot.ARTIST),65f,1465f,950,45f,gray,2,role=TextRole.ARTIST,maxHeight=100)
+                } else {
                 text(d.renderedSlot(i,TextSlot.MARK),65f,1365f,240,126f,white,face=heavy,role=TextRole.ACCENT,maxHeight=195)
                 text(d.renderedSlot(i,TextSlot.TRACK),310f,1375f,595,63f,white,2,heavy,role=TextRole.TRACK,maxHeight=120)
                 text(d.renderedSlot(i,TextSlot.ARTIST),310f,1500f,595,39f,gray,1,role=TextRole.ARTIST,maxHeight=70)
+                }
                 text(d.renderedSlot(i,TextSlot.DETAIL),65f,1580f,840,35f,gray,2,role=TextRole.DETAIL,maxHeight=95)
                 if(!picksBodyOnly) {
                     d.progressWindow()?.let { w->

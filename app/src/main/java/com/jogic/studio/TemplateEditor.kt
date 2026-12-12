@@ -33,6 +33,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -97,8 +99,13 @@ internal fun TemplateStudio() {
                 Row(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(10.dp)).padding(10.dp),
                     verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(d.title.ifBlank { "제목 없는 ${d.style.name}" },fontWeight=FontWeight.Bold)
-                        Text("${d.style.name} · ${templateSeconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
+                        Text(d.title.ifBlank { if(d.style==TemplateStyle.COLLECTION)d.slotValue(0,TextSlot.TITLE) else "제목 없는 ${d.style.name}" },fontWeight=FontWeight.Bold)
+                        Text(if(d.style==TemplateStyle.COLLECTION)"COLLECTION · ${d.collection.range(d.cards.size)} · ${templateSeconds(d.totalMs)}초" else "${d.style.name} · ${templateSeconds(d.totalMs)}초",fontSize=12.sp,color=Muted)
+                        if(d.style==TemplateStyle.COLLECTION && d.collection.canAppend(d.cards.size)) {
+                            TextButton(onClick={
+                                d.nextCollectionPart(java.util.UUID.randomUUID().toString(),(drafts.count { it.style==d.style }+1).toString().padStart(3,'0'))?.let { next->save(next);selected=next.id }
+                            },contentPadding=PaddingValues(0.dp)) { Text("다음 편 만들기",fontSize=12.sp) }
+                        }
                     }
                     TextButton(onClick={
                         val copy=d.copy(id=java.util.UUID.randomUUID().toString(),episode=(drafts.count { it.style==d.style }+1).toString().padStart(3,'0'))
@@ -118,6 +125,7 @@ internal fun TemplateStudio() {
 private fun sampleDraft(style:TemplateStyle):TemplateDraft {
     val d=TemplateDraft(style=style,title=when(style) {
         TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS->"BEST BEATS."
+        TemplateStyle.COLLECTION->"명곡 100곡 모으기"
         TemplateStyle.DECODED->"WHITE FERRARI"
         TemplateStyle.ARCHIVE->"MASK & MUSIC"
         TemplateStyle.VS->"WHICH ONE?"
@@ -132,6 +140,7 @@ private fun sampleDraft(style:TemplateStyle):TemplateDraft {
     })
     return d.copy(cards=d.cards.mapIndexed { i,c -> c.copy(title=when(style) {
         TemplateStyle.PICKS,TemplateStyle.VINYL_PICKS->"R.I.P."
+        TemplateStyle.COLLECTION->"TRACK NAME"
         TemplateStyle.DECODED->"WHITE FERRARI"
         TemplateStyle.ARCHIVE->"MF DOOM"
         TemplateStyle.VS->if(i==0) "ALBUM A" else "ALBUM B"
@@ -713,7 +722,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             if(!d.style.isVideo && section!=EditorSection.CARDS && section!=EditorSection.LP) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     d.cards.forEachIndexed { n,_ ->
-                        val label=if(d.style.isPicks || d.style==TemplateStyle.CHART)"TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS)if(n==0)"A" else "B" else "곡 ${n+1}"
+                        val label=d.cardLabel(n)
                         FilterChip(selected=i==n,onClick={focus.clearFocus();selectCard(n)},enabled=!busy,label={Text(label)})
                     }
                 }
@@ -768,15 +777,21 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                 }
                 EditorSection.CARDS -> {
+            if(d.style==TemplateStyle.COLLECTION) CollectionSettings(d,!busy) { series ->
+                focus.clearFocus();change(d.copy(collection=series))
+                if(i==0)playheadMs=maxOf(playheadMs,PicksMotion.introEnd(card.durationMs))
+            }
             Text("곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 d.cards.forEachIndexed { n,c ->
-                    val label=if((d.style.isPicks || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                    val label=d.cardLabel(n)
                     FilterChip(selected=i==n,onClick={selectCard(n)},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
                 }
-                if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
+                if(d.canAddCard())
                     AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size;playheadMs=0L},enabled=!busy,label={Text("+ 추가")})
             }
+            if(d.style==TemplateStyle.COLLECTION && !d.collection.canAppend(d.cards.size))
+                Text("목표 곡 수에 도달했어. 곡을 더 추가하려면 목표 숫자를 늘려줘.",color=Muted,fontSize=12.sp)
             if(d.style!=TemplateStyle.VS&&d.cards.size>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={
                     val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i-1);change(d.copy(cards=cards));index=i-1;playheadMs=0L
@@ -1019,7 +1034,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
                     if(!d.style.isVideo) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         d.cards.forEachIndexed { n,c ->
-                            val label=if((d.style.isPicks || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                            val label=d.cardLabel(n)
                             FilterChip(selected=(i)==n,
                                 onClick={selectCard(n)},enabled=!busy,label={Text(label)})
                         }
@@ -1090,20 +1105,39 @@ private fun VinylTextField(d:TemplateDraft,index:Int,role:TextRole,enabled:Boole
 @Composable
 private fun SlotTextField(d:TemplateDraft,index:Int,slot:TextSlot,enabled:Boolean,update:(TemplateDraft)->Unit) {
     val visible=d.slotVisible(index,slot)
+    val label=if(d.style==TemplateStyle.COLLECTION && slot==TextSlot.MARK)"수집 번호 (기본값 자동)" else slot.label
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text(slot.label,Modifier.weight(1f),fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Text(label,Modifier.weight(1f),fontSize=13.sp,fontWeight=FontWeight.Bold)
             Text(if(visible)"표시" else "숨김",fontSize=12.sp,color=Muted)
             Spacer(Modifier.width(8.dp))
             Switch(checked=visible,onCheckedChange={update(d.withSlotVisibility(index,slot,it))},enabled=enabled)
         }
         OutlinedTextField(d.slotValue(index,slot),{update(d.withSlotValue(index,slot,it))},
-            Modifier.fillMaxWidth(),enabled=enabled,label={Text(slot.label)},maxLines=if(slot==TextSlot.DETAIL)3 else 2)
+            Modifier.fillMaxWidth(),enabled=enabled,label={Text(label)},maxLines=if(slot==TextSlot.DETAIL)3 else 2)
         if(!visible) Text("숨김 상태 · 스위치를 켜면 다시 표시돼.",fontSize=12.sp,color=Muted)
         if(slot.fixed) TextButton(onClick={update(d.withSlotValue(index,slot,null).withSlotVisibility(index,slot,true))},enabled=enabled) {
-            Text("기본 문구 복원")
+            Text(if(d.style==TemplateStyle.COLLECTION && slot==TextSlot.MARK)"자동 수집 번호 복원" else "기본 문구 복원")
         }
     }
+}
+
+@Composable
+private fun CollectionSettings(d:TemplateDraft,enabled:Boolean,onApply:(CollectionSeries)->Unit) {
+    var start by rememberSaveable(d.id,d.collection.start) { mutableStateOf(d.collection.start.toString()) }
+    var total by rememberSaveable(d.id,d.collection.total) { mutableStateOf(d.collection.total.toString()) }
+    val candidate=CollectionSeries(start.toIntOrNull() ?: 0,total.toIntOrNull() ?: 0)
+    val valid=candidate.isValid(d.cards.size)
+    Text("수집 시리즈 · ${d.collection.range(d.cards.size)}",fontWeight=FontWeight.Bold,color=Lime)
+    Text("한 곡이면 번호 하나, 여러 곡이면 시작 번호부터 자동으로 올라가.",fontSize=12.sp,color=Muted)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(start,{start=it.filter(Char::isDigit).take(4)},Modifier.weight(1f),enabled=enabled,
+            label={Text("시작 번호")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        OutlinedTextField(total,{total=it.filter(Char::isDigit).take(4)},Modifier.weight(1f),enabled=enabled,
+            label={Text("목표 곡 수")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+    }
+    if(!valid)Text("시작 번호부터 모든 카드가 목표 곡 수 안에 들어가야 해.",fontSize=12.sp,color=Color(0xffff7777))
+    Button(onClick={onApply(candidate)},enabled=enabled&&valid&&candidate!=d.collection,modifier=Modifier.fillMaxWidth()) { Text("수집 번호 적용") }
 }
 
 @Composable

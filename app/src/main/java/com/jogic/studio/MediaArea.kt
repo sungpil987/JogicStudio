@@ -72,7 +72,7 @@ internal data class MediaArea(val x:Float,val y:Float,val width:Int,val height:I
 internal fun TemplateDraft.baseCoverWindow(index:Int):VideoGeometry.Window?=when(style) {
     TemplateStyle.PICKS -> VideoGeometry.Window(120f,480f,840f,840f)
     TemplateStyle.VS -> VideoGeometry.Window(113.5f+index*440f,557f,413f,413f)
-    TemplateStyle.VINYL,TemplateStyle.VINYL_PICKS -> defaultVinylGeometry().let {
+    TemplateStyle.VINYL,TemplateStyle.VINYL_PICKS,TemplateStyle.COLLECTION -> defaultVinylGeometry().let {
         if(vinylSleeve)VideoGeometry.Window(it.sleeveX,it.sleeveY,it.sleeveSize,it.sleeveSize)
         else VideoGeometry.Window(it.centerX-it.radius,it.centerY-it.radius,2*it.radius,2*it.radius)
     }
@@ -110,7 +110,7 @@ internal fun TemplateDraft.fullMediaArea(index:Int):TemplateDraft {
 internal fun TemplateDraft.mediaDrawOrder(index:Int):List<Int> =
     if(style==TemplateStyle.VS)cards.indices.filter { it!=index }+index else listOf(index)
 
-internal fun TemplateDraft.defaultVinylGeometry()=if(style==TemplateStyle.VINYL_PICKS)VinylGeometry.forPicks(vinylSleeve) else VinylGeometry.forSleeve(vinylSleeve)
+internal fun TemplateDraft.defaultVinylGeometry()=if(style==TemplateStyle.VINYL_PICKS || style==TemplateStyle.COLLECTION)VinylGeometry.forPicks(vinylSleeve) else VinylGeometry.forSleeve(vinylSleeve)
 
 internal fun TemplateDraft.vinylGeometry(index:Int):VinylGeometry {
     val original=defaultVinylGeometry()
