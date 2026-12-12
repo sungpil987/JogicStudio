@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -333,13 +336,13 @@ private fun IndicatorPlacementControls(draft:TemplateDraft,enabled:Boolean,onCha
 private fun MediaAreaControls(draft:TemplateDraft,index:Int,enabled:Boolean,onArea:(MediaArea?)->Unit,onFull:()->Unit) {
     val area=draft.mediaControlArea(index)
     Text(if(draft.style.isVideo)"영상 영역 크기" else "앨범 커버 / 영상 영역 크기",fontWeight=FontWeight.Bold)
-    Text("가로 ${area.width}% · 세로 ${area.height}%",fontSize=12.sp,color=Muted)
-    Text("가로 크기",fontSize=13.sp)
-    Slider(value=area.width.toFloat(),onValueChange={onArea(area.resize(w=it.roundToLong().toInt()))},
-        valueRange=5f..100f,enabled=enabled)
-    Text("세로 크기",fontSize=13.sp)
-    Slider(value=area.height.toFloat(),onValueChange={onArea(area.resize(h=it.roundToLong().toInt()))},
-        valueRange=5f..100f,enabled=enabled)
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("비율 유지 · 크기",Modifier.weight(1f),fontSize=13.sp)
+        Text("${area.uniformSize}%",color=Lime,fontWeight=FontWeight.Bold)
+    }
+    Slider(value=area.uniformSize.toFloat().coerceIn(area.minUniformSize.toFloat(),100f),
+        onValueChange={onArea(area.resizeUniform(it.roundToLong().toInt()))},
+        valueRange=area.minUniformSize.coerceAtMost(99).toFloat()..100f,enabled=enabled&&area.minUniformSize<100)
     val horizontalSpace=(100-area.width).toFloat()
     val verticalSpace=(100-area.height).toFloat()
     Text("좌우 위치 · 왼쪽 ${area.x.roundToLong()}% / 오른쪽 ${area.rightMargin.roundToLong()}%",fontSize=13.sp)
@@ -353,7 +356,7 @@ private fun MediaAreaControls(draft:TemplateDraft,index:Int,enabled:Boolean,onAr
         OutlinedButton(onClick=onFull,enabled=enabled,modifier=Modifier.weight(1f)) { Text("화면 꽉 채우기") }
         OutlinedButton(onClick={onArea(null)},enabled=enabled,modifier=Modifier.weight(1f)) { Text("기본 크기") }
     }
-    Text("현재 중심을 기준으로 크기가 바뀌어. 오른쪽 여백을 0%로 하면 오른쪽 끝까지 붙어.",color=Muted,fontSize=12.sp)
+    Text("원래 비율을 유지하면서 중심 기준으로 확대·축소돼. 전체 화면 채우기는 별도로 선택할 수 있어.",color=Muted,fontSize=12.sp)
 }
 @Composable
 private fun VideoZoomControls(percent:Int,enabled:Boolean,onZoom:(Int)->Unit) {
@@ -434,17 +437,23 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     var importing by remember { mutableStateOf(false) }
     val busy=job!=null||importing
     val playing=playback!=null||videoPlaying
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showTrim by rememberSaveable { mutableStateOf(false) }
+    val sections=d.style.editorSections()
+    var section by rememberSaveable { mutableStateOf(sections.first()) }
+    val focus=LocalFocusManager.current
     var expandedPreview by rememberSaveable { mutableStateOf(false) }
     var showTypography by rememberSaveable { mutableStateOf(false) }
     var showCustom by rememberSaveable { mutableStateOf(false) }
     val editorScroll=rememberScrollState()
+    LaunchedEffect(section) { editorScroll.scrollTo(0) }
     val latest by rememberUpdatedState(d)
     fun stop() {
         videoPlaying=false;playbackGeneration++;playback?.cancel();playback=null
     }
-    fun selectCard(n:Int) { stop();index=n;playheadMs=0L }
+    fun selectCard(n:Int) {
+        stop();index=n
+        playheadMs=if(n==0 && !expandedPreview && section!=EditorSection.TEXT && section!=EditorSection.CARDS && d.style.usesDesignMotion)
+            PicksMotion.introEnd(d.cards[n].durationMs) else 0L
+    }
 
     fun change(next:TemplateDraft) {
         stop()
@@ -526,7 +535,7 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                     require(info.second>=1000) { "1초 이상 음원을 골라줘." }
                     val old=latest.cards[picked]
-                    showTrim=true
+                    section=EditorSection.AUDIO
                     patch(picked,old.copy(audio=uri.toString(),audioName=info.first,sourceMs=info.second,startMs=0,
                         durationMs=minOf(old.durationMs,info.second)))
                 } catch(e:CancellationException) { throw e }
@@ -672,8 +681,8 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
     val videoDone:()->Unit={ if(viewGeneration==playbackGeneration) { playheadMs=card.durationMs;stop() } }
     val videoError:()->Unit={ if(viewGeneration==playbackGeneration) { stop();status="동영상 재생에 실패했어." } }
     if(!showTypography && !expandedPreview && !showCustom) BoxWithConstraints(modifier.fillMaxSize()) {
-    val previewHeight=minOf(380.dp,maxHeight*0.39f,(maxWidth-32.dp)*(16f/9f))
-    val showPreview=maxHeight>410.dp
+    val previewHeight=minOf(285.dp,maxHeight*0.28f,(maxWidth-32.dp)*(16f/9f))
+    val showPreview=maxHeight>500.dp
     LaunchedEffect(showPreview) { if(!showPreview && videoPlaying) stop() }
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -690,10 +699,6 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 Modifier.height(previewHeight).aspectRatio(9f/16).clickable(enabled=!busy) { stop();expandedPreview=true },renderWidth=720,playheadMs=playheadMs.coerceIn(0L,card.durationMs),videoPlaying=videoPlaying,videoStartMs=videoStartMs,videoGeneration=viewGeneration,onVideoPosition=videoPosition,onVideoDone=videoDone,onVideoError=videoError)
         }
             PlaybackSeekBar(cursor,timeline.total,if(d.style.isVideo) null else i+1,card,playheadMs,!busy&&(!d.style.isVideo||card.video.isNotBlank()),::scrub,::finishScrub)
-            if(d.style.usesDesignMotion && i==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                TextButton(onClick={stop();playheadMs=0L},enabled=!busy) { Text("인트로 보기") }
-                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text(if(d.style.isPicks)"${d.cards.size}위 카드 보기" else "본문 보기") }
-            }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(d.style.isVideo) Button(onClick={preview(false)},enabled=!busy&&card.video.isNotBlank(),modifier=Modifier.weight(1f)) { Text(if(playing)"일시정지" else "동영상 미리 재생") }
                 else {
@@ -705,12 +710,23 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
         Column(Modifier.weight(1f).verticalScroll(editorScroll),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(status.isNotBlank()) Text(status,color=if(status.contains("실패")||status.contains("초과"))Color(0xffff7777) else Lime,fontSize=13.sp)
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("01 / 영상 제목",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=Muted)
-                OutlinedButton(onClick={stop();showTypography=true},enabled=!busy) { Text("글씨 · 폰트 설정") }
+            if(!d.style.isVideo && section!=EditorSection.CARDS && section!=EditorSection.LP) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    d.cards.forEachIndexed { n,_ ->
+                        val label=if(d.style.isPicks || d.style==TemplateStyle.CHART)"TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS)if(n==0)"A" else "B" else "곡 ${n+1}"
+                        FilterChip(selected=i==n,onClick={focus.clearFocus();selectCard(n)},enabled=!busy,label={Text(label)})
+                    }
+                }
             }
-            if(d.style.isCustom) Button(onClick={stop();showCustom=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
-                Text("커스텀 디자인 편집 · 배치 / 색상")
+            when(section) {
+                EditorSection.TEXT -> {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text("문구 설정",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=Muted)
+                        OutlinedButton(onClick={focus.clearFocus();stop();showTypography=true},enabled=!busy) { Text("글씨 · 폰트") }
+                    }
+            if(d.style.usesDesignMotion && i==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                TextButton(onClick={stop();playheadMs=0L},enabled=!busy) { Text("인트로 보기") }
+                TextButton(onClick={stop();playheadMs=PicksMotion.introEnd(card.durationMs)},enabled=!busy) { Text(if(d.style.isPicks)"${d.cards.size}위 카드 보기" else "본문 보기") }
             }
             if(d.style==TemplateStyle.VINYL) {
                 Text("LP 공통 문구 · 모든 카드에 적용",fontWeight=FontWeight.Bold)
@@ -727,16 +743,59 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
             } else {
                 OutlinedTextField(d.title,{change(d.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("메인 제목")},maxLines=2)
             }
-            if(d.style.isVideo) {
-                HorizontalDivider()
-                Text("02 / 동영상",fontWeight=FontWeight.Bold,color=Muted)
+                    HorizontalDivider()
+                    if(d.style.isVideo) {
                 d.style.editableTextSlots().filter { it.cardSpecific }.forEach { slot ->
                     SlotTextField(d,0,slot,!busy,::change)
                 }
+                    } else {
+            if(d.style==TemplateStyle.VINYL) {
+                Text("카드 ${i+1} 문구 · 이 카드에만 적용",fontWeight=FontWeight.Bold)
+                listOf(TextRole.ACCENT,TextRole.TRACK,TextRole.ARTIST,TextRole.DETAIL).forEach { role ->
+                    VinylTextField(d,i,role,!busy,::change)
+                }
+            } else if(d.style.editableTextSlots().isNotEmpty()) {
+                Text("카드 ${i+1} 문구",fontWeight=FontWeight.Bold)
+                if(d.style.isCustom) Text("내용은 카드별로, 표시 여부는 커스텀 배치와 함께 모든 카드에 적용돼.",fontSize=12.sp,color=Muted)
+                d.style.editableTextSlots().filter { it.cardSpecific }.forEach { slot ->
+                    SlotTextField(d,i,slot,!busy,::change)
+                }
+            } else {
+            OutlinedTextField(card.title,{patch(i,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("곡 제목 / 앨범 이름")})
+            OutlinedTextField(card.artist,{patch(i,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 연도")})
+            OutlinedTextField(card.detail,{patch(i,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
+            }
+                    }
+                }
+                EditorSection.CARDS -> {
+            Text("곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                d.cards.forEachIndexed { n,c ->
+                    val label=if((d.style.isPicks || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
+                    FilterChip(selected=i==n,onClick={selectCard(n)},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
+                }
+                if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
+                    AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size;playheadMs=0L},enabled=!busy,label={Text("+ 추가")})
+            }
+            if(d.style!=TemplateStyle.VS&&d.cards.size>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick={
+                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i-1);change(d.copy(cards=cards));index=i-1;playheadMs=0L
+                },enabled=!busy&&i>0) { Text("앞으로") }
+                OutlinedButton(onClick={
+                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i+1);change(d.copy(cards=cards));index=i+1;playheadMs=0L
+                },enabled=!busy&&i<d.cards.lastIndex) { Text("뒤로") }
+                TextButton(onClick={change(d.copy(cards=d.cards.filterIndexed { n,_->n!=i }));index=(i-1).coerceAtLeast(0);playheadMs=0L},enabled=!busy) { Text("삭제") }
+            }
+                }
+                EditorSection.MEDIA -> {
+                    Text(if(d.style.isVideo)"동영상 편집" else "앨범 커버 / 영상",fontWeight=FontWeight.Bold,color=Muted)
+                    if(d.style.isCustom) OutlinedButton(onClick={focus.clearFocus();stop();showCustom=true},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                        Text("커스텀 배치 · 배경 / 색상")
+                    }
+                    if(d.style.isVideo) {
                 Button(onClick={stop();videoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                     Text(if(card.video.isBlank())"동영상 선택" else "동영상 변경")
                 }
-                MediaAreaControls(d,0,!busy,{applyMediaArea(0,it)},{applyMediaArea(0,null,true)})
                 if(card.video.isNotBlank()) {
                     Text(card.videoName,fontWeight=FontWeight.Bold,maxLines=2)
                     Text("${card.videoWidth} × ${card.videoHeight} · ${templateSeconds(card.durationMs)}초 · ${if(card.videoHasAudio) "원본 소리 유지" else "무음 영상"}",fontSize=12.sp,color=Muted)
@@ -753,19 +812,32 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     TextButton(onClick={patch(0,latest.cards[0].copy(videoTrimStartMs=0L,durationMs=card.videoSourceMs))},enabled=!busy) { Text("원본 전체 구간으로") }
 
                 } else Text("1초~3분 영상 지원. 원하는 시작점과 길이를 선택하고 원본 소리를 유지해.",color=Muted,fontSize=12.sp)
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("오디오 파형",fontWeight=FontWeight.Bold)
-                        Text("영상의 원본 소리에 맞춰 움직여.",color=Muted,fontSize=12.sp)
-                    }
-                    Switch(checked=d.waveform,onCheckedChange={change(d.copy(waveform=it))},enabled=!busy)
+                    } else {
+            OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
+            if(d.style.usesPageMotion) {
+                OutlinedButton(onClick={stop();target=i;coverVideoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                    Text(if(card.coverVideo.isBlank())"앨범 커버 대신 영상 넣기" else "커버 영상 변경")
                 }
-                if(d.waveform) WaveColorPicker(d.resolvedWaveColor,!busy,
-                    onColor={ color->change(if(d.style.isCustom)d.copy(custom=d.custom.copy(waveColor=color)) else d.copy(waveColor=color)) },
-                    onReset={change(if(d.style.isCustom)d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))})
-                if(d.style.usesDesignMotion)IndicatorPlacementControls(d,!busy,::applyIndicatorPlacement)
+                if(card.coverVideo.isNotBlank()) {
+                    Text(card.coverVideoName,fontWeight=FontWeight.Bold,maxLines=2)
+                    Text("커버 영역 중앙 채움 · 음소거 · 짧은 영상은 반복 재생",fontSize=12.sp,color=Muted)
+                    VideoZoomControls(card.coverVideoSize,!busy) { zoom ->
+                        patch(i,latest.cards[i].copy(coverVideoSize=zoom))
+                        if(i==0 && playheadMs<PicksMotion.introEnd(card.durationMs))playheadMs=PicksMotion.introEnd(card.durationMs)
+                    }
+                    VideoStartControls(card.coverVideo,card.coverVideoMs,card.coverVideoStartMs,!busy,
+                        onStart={ms->patch(i,latest.cards[i].copy(coverVideoStartMs=VideoTrim.start(card.coverVideoMs,ms)))})
+                    Text("선택한 시작 위치부터 끝까지 재생 · 짧으면 그 구간 반복 · 카드 음악은 유지",fontSize=12.sp,color=Muted)
 
-            } else {
+                    TextButton(onClick={patch(i,card.copy(coverVideo="",coverVideoName="",coverVideoMs=0L,coverVideoSize=100,coverVideoStartMs=0L))},enabled=!busy) { Text("영상 제거 / 기존 사진으로 돌아가기") }
+                }
+            }
+                    }
+                }
+                EditorSection.SIZE -> {
+                    MediaAreaControls(d,i,!busy,{applyMediaArea(i,it)},{applyMediaArea(i,null,true)})
+                }
+                EditorSection.LP -> {
             if(d.style.hasVinylDisc) {
                 HorizontalDivider()
                 Text("LP 디자인 설정",fontWeight=FontWeight.Bold,color=Muted)
@@ -784,68 +856,13 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                 }
                 Text("음악 재생 및 MP4 출력 시 LP가 33⅓ RPM으로 회전해.",fontSize=12.sp,color=Muted)
             }
-            HorizontalDivider()
-            Text("02 / 곡별 카드",fontWeight=FontWeight.Bold,color=Muted)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                d.cards.forEachIndexed { n,c ->
-                    val label=if((d.style.isPicks || d.style==TemplateStyle.CHART)) "TOP ${d.cards.size-n}" else if(d.style==TemplateStyle.VS) if(n==0)"A" else "B" else "${n+1}"
-                    FilterChip(selected=i==n,onClick={selectCard(n)},enabled=!busy,label={Text(label+" · "+templateSeconds(c.durationMs)+"초")})
                 }
-                if(d.style!=TemplateStyle.VS&&d.cards.size<8&&d.totalMs<=58000)
-                    AssistChip(onClick={change(d.copy(cards=d.cards+TemplateCard(durationMs=minOf(10000,59000-d.totalMs))));index=d.cards.size;playheadMs=0L},enabled=!busy,label={Text("+ 추가")})
-            }
-            if(d.style!=TemplateStyle.VS&&d.cards.size>1) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick={
-                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i-1);change(d.copy(cards=cards));index=i-1;playheadMs=0L
-                },enabled=!busy&&i>0) { Text("앞으로") }
-                OutlinedButton(onClick={
-                    val cards=d.cards.toMutableList();java.util.Collections.swap(cards,i,i+1);change(d.copy(cards=cards));index=i+1;playheadMs=0L
-                },enabled=!busy&&i<d.cards.lastIndex) { Text("뒤로") }
-                TextButton(onClick={change(d.copy(cards=d.cards.filterIndexed { n,_->n!=i }));index=(i-1).coerceAtLeast(0);playheadMs=0L},enabled=!busy) { Text("삭제") }
-            }
-            if(d.style==TemplateStyle.VINYL) {
-                Text("카드 ${i+1} 문구 · 이 카드에만 적용",fontWeight=FontWeight.Bold)
-                listOf(TextRole.ACCENT,TextRole.TRACK,TextRole.ARTIST,TextRole.DETAIL).forEach { role ->
-                    VinylTextField(d,i,role,!busy,::change)
-                }
-            } else if(d.style.editableTextSlots().isNotEmpty()) {
-                Text("카드 ${i+1} 문구",fontWeight=FontWeight.Bold)
-                if(d.style.isCustom) Text("내용은 카드별로, 표시 여부는 커스텀 배치와 함께 모든 카드에 적용돼.",fontSize=12.sp,color=Muted)
-                d.style.editableTextSlots().filter { it.cardSpecific }.forEach { slot ->
-                    SlotTextField(d,i,slot,!busy,::change)
-                }
-            } else {
-            OutlinedTextField(card.title,{patch(i,card.copy(title=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("곡 제목 / 앨범 이름")})
-            OutlinedTextField(card.artist,{patch(i,card.copy(artist=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("아티스트 / 연도")})
-            OutlinedTextField(card.detail,{patch(i,card.copy(detail=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("설명 / 가사 (선택)")},minLines=2)
-            }
-            OutlinedButton(onClick={stop();target=i;imagePicker.launch(arrayOf("image/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(card.cover.isBlank())"앨범 커버 선택" else "앨범 커버 변경") }
-            if(d.style.usesPageMotion) {
-                MediaAreaControls(d,i,!busy,{applyMediaArea(i,it)},{applyMediaArea(i,null,true)})
-                OutlinedButton(onClick={stop();target=i;coverVideoPicker.launch(arrayOf("video/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {
-                    Text(if(card.coverVideo.isBlank())"앨범 커버 대신 영상 넣기" else "커버 영상 변경")
-                }
-                if(card.coverVideo.isNotBlank()) {
-                    Text(card.coverVideoName,fontWeight=FontWeight.Bold,maxLines=2)
-                    Text("커버 영역 중앙 채움 · 음소거 · 짧은 영상은 반복 재생",fontSize=12.sp,color=Muted)
-                    VideoZoomControls(card.coverVideoSize,!busy) { zoom ->
-                        patch(i,latest.cards[i].copy(coverVideoSize=zoom))
-                        if(i==0 && playheadMs<PicksMotion.introEnd(card.durationMs))playheadMs=PicksMotion.introEnd(card.durationMs)
-                    }
-                    VideoStartControls(card.coverVideo,card.coverVideoMs,card.coverVideoStartMs,!busy,
-                        onStart={ms->patch(i,latest.cards[i].copy(coverVideoStartMs=VideoTrim.start(card.coverVideoMs,ms)))})
-                    Text("선택한 시작 위치부터 끝까지 재생 · 짧으면 그 구간 반복 · 카드 음악은 유지",fontSize=12.sp,color=Muted)
-
-                    TextButton(onClick={patch(i,card.copy(coverVideo="",coverVideoName="",coverVideoMs=0L,coverVideoSize=100,coverVideoStartMs=0L))},enabled=!busy) { Text("영상 제거 / 기존 사진으로 돌아가기") }
-                }
-            }
+                EditorSection.AUDIO -> {
             OutlinedButton(onClick={stop();target=i;audioPicker.launch(arrayOf("audio/*","video/mp4"))},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text(if(card.audio.isBlank())"음악 파일 선택" else "음악 파일 변경")}
             if(card.audio.isNotBlank()) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text(card.audioName,Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
-                    TextButton(onClick={showTrim=!showTrim}) { Text(if(showTrim)"접기" else "구간 조절") }
                 }
-                if(showTrim) {
                 val maxStart=(card.sourceMs-card.durationMs).coerceAtLeast(0L)
                 Text("음원 시작 위치: ${templateSeconds(card.startMs)}초 / ${templateSeconds(card.sourceMs)}초",fontSize=13.sp)
                 Slider(value=card.startMs.toFloat().coerceIn(0f,maxStart.coerceAtLeast(1L).toFloat()),
@@ -859,7 +876,6 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     }
                 }
                 TextButton(onClick={patch(i,card.copy(audio="",audioName="",sourceMs=0,startMs=0))},enabled=!busy) { Text("음원 제거") }
-                }
             }
             val remaining=(59000-(d.totalMs-card.durationMs)).coerceAtLeast(1000)
             val maxLength=minOf(remaining,if(card.audio.isBlank())59000 else (card.sourceMs-card.startMs).coerceAtLeast(1000))
@@ -888,11 +904,21 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     },enabled=!busy,modifier=Modifier.weight(1f)) { Text("모든 곡에 적용") }
                 }
             }
-            HorizontalDivider()
+                    HorizontalDivider()
+                    Text("전체 사운드 설정",fontWeight=FontWeight.Bold,color=Muted)
+            OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("전체 곡 페이드 사용",Modifier.weight(1f))
+                Switch(checked=d.fade,onCheckedChange={change(d.copy(fade=it))},enabled=!busy)
+            }
+            Text("음량 ${(d.volume*100).toInt()}%")
+            Slider(d.volume,{change(d.copy(volume=it))},enabled=!busy)
+                }
+                EditorSection.WAVE -> {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("오디오 파형",fontWeight=FontWeight.Bold)
-                    Text("재생바 위에서 음악에 맞춰 움직이는 파형",color=Muted,fontSize=12.sp)
+                    Text(if(d.style.isVideo)"영상 원본 소리에 맞춰 움직이는 파형" else "재생바 위에서 음악에 맞춰 움직이는 파형",color=Muted,fontSize=12.sp)
                 }
                 Switch(checked=d.waveform,onCheckedChange={change(d.copy(waveform=it))},enabled=!busy)
             }
@@ -903,18 +929,35 @@ private fun TemplateEditor(d:TemplateDraft,update:(TemplateDraft)->Unit,close:()
                     change(if(d.style.isCustom) d.copy(custom=d.custom.copy(waveColor=CustomLayout().waveColor)) else d.copy(waveColor=null))
                 })
             if(d.style.usesDesignMotion)IndicatorPlacementControls(d,!busy,::applyIndicatorPlacement)
-            TextButton(onClick={showSettings=!showSettings},modifier=Modifier.fillMaxWidth()) { Text(if(showSettings) "사운드 설정 닫기" else "고급 사운드 설정") }
-            if(showSettings) {
-            OutlinedTextField(d.episode,{change(d.copy(episode=it))},Modifier.fillMaxWidth(),enabled=!busy,label={Text("회차 (예: 001)")},singleLine=true)
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("전체 곡 페이드 사용",Modifier.weight(1f))
-                Switch(checked=d.fade,onCheckedChange={change(d.copy(fade=it))},enabled=!busy)
+                }
             }
-            Text("음량 ${(d.volume*100).toInt()}%")
-            Slider(d.volume,{change(d.copy(volume=it))},enabled=!busy)
-            }
-            } // Music-only controls
             Spacer(Modifier.height(8.dp))
+        }
+        // Fixed shortcuts: only the selected panel scrolls, never the navigation or export.
+        HorizontalDivider()
+        Column(Modifier.fillMaxWidth().padding(top=5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+          val rows=if(sections.size>6)sections.chunked(4) else listOf(sections)
+          rows.forEach { items ->
+          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            items.forEach { item ->
+                val selected=section==item
+                Surface(
+                    modifier=Modifier.weight(1f).heightIn(min=48.dp).selectable(selected=selected,enabled=!busy,role=Role.Tab,
+                        onClick={focus.clearFocus();section=item
+                            if(!playing && i==0 && d.style.usesDesignMotion && item!=EditorSection.TEXT && item!=EditorSection.CARDS)
+                                playheadMs=maxOf(playheadMs,PicksMotion.introEnd(card.durationMs))
+                        }),
+                    shape=RoundedCornerShape(9.dp),
+                    color=if(selected)Lime else Panel
+                ) {
+                    Box(Modifier.padding(horizontal=1.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
+                        Text(item.label,color=if(selected)Ink else if(busy)Muted else Color.White,fontSize=12.sp,
+                            fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,maxLines=1)
+                    }
+                }
+            }
+          }
+          }
         }
         if(output!=null) {
             Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {

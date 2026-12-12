@@ -94,7 +94,10 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                                 val old=if(indicator)current.indicatorBox(selected) else current.custom.box(selected)
                                 px=(px+amount.x*100f/size.width.coerceAtLeast(1)).coerceIn(0f,(100-old.w).toFloat())
                                 py=(py+amount.y*100f/size.height.coerceAtLeast(1)).coerceIn(0f,(100-old.h).toFloat())
-                                val moved=old.copy(x=px.roundToInt(),y=py.roundToInt(),mediaArea=null)
+                                val moved=if(selected==CustomLayer.COVER || selected==CustomLayer.VIDEO) {
+                                    val area=old.mediaArea ?: MediaArea.from(VideoGeometry.window(old))
+                                    area.move(x=px,y=py).toLayerBox(old.visible)
+                                } else old.copy(x=px.roundToInt(),y=py.roundToInt(),mediaArea=null)
                                 if(moved!=old) latestUpdate(current.copy(custom=current.custom.withBox(selected,moved)))
                             }
                         }) {
@@ -129,8 +132,7 @@ internal fun CustomLayoutScreen(draft:TemplateDraft,index:Int,update:(TemplateDr
                         fun setArea(next:MediaArea) { changeBox(next.toLayerBox(box.visible)) }
                         PositionSlider("오른쪽 여백",area.rightMargin.roundToInt(),0,100-area.width) { setArea(area.move(x=(100-area.width-it).toFloat())) }
                         PositionSlider("상하 위치",area.y.roundToInt(),0,100-area.height) { setArea(area.move(y=it.toFloat())) }
-                        PositionSlider("가로 크기",area.width,5,100) { setArea(area.resize(w=it)) }
-                        PositionSlider("세로 크기",area.height,5,100) { setArea(area.resize(h=it)) }
+                        PositionSlider("비율 유지 · 크기",area.uniformSize,area.minUniformSize,100) { setArea(area.resizeUniform(it)) }
                         OutlinedButton(onClick={setArea(area.centered())},modifier=Modifier.fillMaxWidth()) { Text("화면 정중앙에 맞추기") }
                         OutlinedButton(onClick={update(draft.fullMediaArea(index))},modifier=Modifier.fillMaxWidth()) { Text("화면 꽉 채우기") }
                     } else {
